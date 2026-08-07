@@ -316,6 +316,7 @@
      <string>帮助</string>
     </property>
     <addaction name="action_help"/>
+    <addaction name="action_checkupdate"/>
     <addaction name="action_about"/>
    </widget>
    <widget class="QMenu" name="menu_3">
@@ -443,6 +444,9 @@
   <action name="action_checkupdate">
    <property name="text">
     <string>检查更新</string>
+   </property>
+   <property name="statusTip">
+    <string>检查并下载最新版本</string>
    </property>
   </action>
   <action name="action_show_log">

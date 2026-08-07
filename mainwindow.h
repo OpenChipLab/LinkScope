@@ -24,6 +24,8 @@
 #include <aboutwindow.h>
 #include <qnetworkaccessmanager.h>
 #include <qnetworkreply.h>
+#include <qnetworkrequest.h>
+#include <qprogressdialog.h>
 #include <gdbprocess.h>
 #include <openocd.h>
 #include <serialocd.h>
@@ -98,6 +100,7 @@ private:
     QMenu *tablePopMenu;//右键点击表格时弹出的菜单
     ConfigWindowParam configWindowParam;//配置窗口数据
     void checkUpdate();
+    void startDownloadUpdate(const QString &url, const QString &version);
     void checkOpenocdProcess();
     void setStylesheet();
     void setConnState(bool connect);

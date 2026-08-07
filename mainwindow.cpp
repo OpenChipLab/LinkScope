@@ -7,6 +7,8 @@
 #include <QShortcut>
 #include <QToolButton>
 #include <QFileInfo>
+#include <QFile>
+#include <QCoreApplication>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 
@@ -1104,37 +1106,102 @@ void MainWindow::on_action_del_var_triggered()
         updateGDBList();
 }
 
+//解析版本号字符串（如 "v1.4.0" / "1.4.0"）为数字段列表 {1,4,0}，非法段按0
+static QList<int> parseVersion(const QString &s)
+{
+    QString str=s.trimmed();
+    if(str.startsWith('v',Qt::CaseInsensitive))
+        str=str.mid(1);
+    QList<int> parts;
+    foreach(const QString &seg,str.split('.',Qt::SkipEmptyParts))
+    {
+        bool ok=false;
+        int n=seg.toInt(&ok);
+        parts.append(ok?n:0);
+    }
+    if(parts.isEmpty())
+        parts.append(0);
+    return parts;
+}
+
+//返回 v1 是否高于 v2（语义化版本比较，逐段比数字）
+static bool isVersionHigher(const QString &v1,const QString &v2)
+{
+    QList<int> a=parseVersion(v1);
+    QList<int> b=parseVersion(v2);
+    int n=qMax(a.size(),b.size());
+    for(int i=0;i<n;i++)
+    {
+        int x=i<a.size()?a[i]:0;
+        int y=i<b.size()?b[i]:0;
+        if(x>y)return true;
+        if(x<y)return false;
+    }
+    return false; //完全相等
+}
+
 //检查更新
 void MainWindow::checkUpdate()
 {
     QNetworkAccessManager *manager=new QNetworkAccessManager;
     connect(manager,&QNetworkAccessManager::finished,
-        [=](QNetworkReply *reply){ //解析收到的网络数据
+        [=](QNetworkReply *reply){
             if(reply->error()==QNetworkReply::NoError)
             {
                 QString raw=reply->readAll();
-                QRegExp rx("\"tag_name\":\"v([0-9.]+)\"");//正则匹配原始字符串中的版本号
-                rx.setMinimal(true);
-                if(rx.indexIn(raw)!=-1)
+                //正则匹配 GitHub release 的 tag_name（如 "tag_name":"v1.4.0"）
+                QRegExp rxTag("\"tag_name\"\\s*:\\s*\"v?([0-9.]+)\"");
+                rxTag.setMinimal(true);
+                if(rxTag.indexIn(raw)!=-1)
                 {
-                    QString tag=rx.cap(1);//截取出版本号字符串
+                    QString tag=rxTag.cap(1);
                     if(!tag.isEmpty())
                     {
-                        if(tag!=APP_VERSION)//与宏定义中的当前版本号进行比较
+                        if(isVersionHigher(tag,APP_VERSION))//远端版本更高
                         {
+                            //在 assets 中查找更新包 LinkScope_v*.zip
+                            QString downloadUrl;
+                            QRegExp rxAssets("\"browser_download_url\"\\s*:\\s*\"([^\"]+)\"");
+                            rxAssets.setMinimal(true);
+                            int pos=0;
+                            while((pos=rxAssets.indexIn(raw,pos))!=-1)
+                            {
+                                QString url=rxAssets.cap(1);
+                                QString name=QUrl(url).fileName();
+                                if(name.startsWith("LinkScope_v",Qt::CaseInsensitive)&&name.endsWith(".zip",Qt::CaseInsensitive))
+                                {
+                                    downloadUrl=url;
+                                    break;
+                                }
+                                pos+=rxAssets.matchedLength();
+                            }
                             QMessageBox msgBox;
                             msgBox.setWindowTitle("提示");
-                            msgBox.setText("检查到新版本 V"+tag+" ，是否去更新？");
+                            if(downloadUrl.isEmpty())
+                            {
+                                msgBox.setText("检查到新版本 V"+tag+"，但未找到自动更新包，是否打开下载页面？");
+                            }
+                            else
+                            {
+                                msgBox.setText("检查到新版本 V"+tag+"，是否立即下载并自动更新？");
+                            }
                             msgBox.setStandardButtons(QMessageBox::Yes|QMessageBox::No);
                             if(msgBox.exec()==QMessageBox::Yes)
                             {
-                                QDesktopServices::openUrl(QUrl("https://gitee.com/skythinker/link-scope/releases"));//打开仓库release页面
+                                if(downloadUrl.isEmpty())
+                                    QDesktopServices::openUrl(QUrl("https://github.com/OpenChipLab/LinkScope/releases"));
+                                else
+                                    startDownloadUpdate(downloadUrl,tag);
                             }
                         }
                         else
                         {
                             QMessageBox::information(this,"提示","当前已是最新版本");
                         }
+                    }
+                    else
+                    {
+                        QMessageBox::warning(this,"错误","解析版本号失败，建议到主页查看");
                     }
                 }
                 else//正则匹配失败，说明服务器返回的格式有误，无法继续解析
@@ -1146,12 +1213,102 @@ void MainWindow::checkUpdate()
             {
                 QMessageBox::warning(this,"错误","网络错误，请检查网络");
             }
+            reply->deleteLater();
+            manager->deleteLater();
         }
     );
     QNetworkRequest request;
-    request.setHeader(QNetworkRequest::ContentTypeHeader,"application/x-www-form-urlencoded");
-    request.setUrl(QUrl("https://gitee.com/api/v5/repos/skythinker/link-scope/releases/latest"));//发送get请求到gitee服务器
+    request.setHeader(QNetworkRequest::UserAgentHeader,"LinkScope-Updater");
+    request.setUrl(QUrl("https://api.github.com/repos/OpenChipLab/LinkScope/releases/latest"));//发送get请求到GitHub服务器
     manager->get(request);
+}
+
+//下载更新包并自动替换重启
+void MainWindow::startDownloadUpdate(const QString &url,const QString &version)
+{
+    QString tempDir=QDir::tempPath();
+    QString zipPath=tempDir+"/LinkScope_update.zip";
+
+    QNetworkAccessManager *manager=new QNetworkAccessManager;
+    QNetworkRequest request;
+    request.setHeader(QNetworkRequest::UserAgentHeader,"LinkScope-Updater");
+    request.setUrl(QUrl(url));
+
+    QNetworkReply *reply=manager->get(request);
+
+    QProgressDialog *progress=new QProgressDialog("正在下载新版本 V"+version+"...","取消",0,100,this);
+    progress->setWindowTitle("更新");
+    progress->setWindowModality(Qt::WindowModal);
+    progress->setMinimumDuration(0);
+    progress->show();
+
+    connect(progress,&QProgressDialog::canceled,reply,&QNetworkReply::abort);
+    connect(reply,&QNetworkReply::downloadProgress,[=](qint64 received,qint64 total){
+        if(total>0)
+            progress->setValue(static_cast<int>(received*100/total));
+    });
+
+    connect(manager,&QNetworkAccessManager::finished,
+        [=](QNetworkReply *r){
+            progress->close();
+            progress->deleteLater();
+            if(r->error()==QNetworkReply::NoError)
+            {
+                //保存下载内容到临时zip
+                QFile file(zipPath);
+                if(file.open(QIODevice::WriteOnly))
+                {
+                    file.write(r->readAll());
+                    file.close();
+
+                    //生成更新批处理脚本
+                    QString appDir=QCoreApplication::applicationDirPath().replace('/','\\');
+                    QString batPath=tempDir+"/LinkScope_updater.bat";
+                    QFile bat(batPath);
+                    if(bat.open(QIODevice::WriteOnly|QIODevice::Text))
+                    {
+                        //批处理：等待主进程退出 -> 解压覆盖 -> 清理 -> 重启
+                        QString script=
+                            "@echo off\r\n"
+                            "chcp 65001 >nul\r\n"
+                            ":wait\r\n"
+                            "tasklist /fi \"imagename eq LinkScope.exe\" | find /i \"LinkScope.exe\" >nul && (\r\n"
+                            "    timeout /t 1 /nobreak >nul\r\n"
+                            "    goto wait\r\n"
+                            ")\r\n"
+                            "powershell -NoProfile -Command \"Expand-Archive -Force -Path '"+zipPath+"' -DestinationPath '"+appDir+"'\"\r\n"
+                            "del \""+zipPath+"\"\r\n"
+                            "start \"\" \""+appDir+"\\LinkScope.exe\"\r\n"
+                            "del \"%~f0\"\r\n";
+                        bat.write(script.toUtf8());
+                        bat.close();
+
+                        QMessageBox::information(this,"提示","下载完成，程序将退出并自动更新，请稍候...");
+                        QProcess::startDetached(batPath);
+                        this->close();
+                    }
+                    else
+                    {
+                        QMessageBox::warning(this,"错误","无法创建更新脚本，请手动更新");
+                        QDesktopServices::openUrl(QUrl("https://github.com/OpenChipLab/LinkScope/releases"));
+                    }
+                }
+                else
+                {
+                    QMessageBox::warning(this,"错误","无法保存下载文件，请手动更新");
+                    QDesktopServices::openUrl(QUrl("https://github.com/OpenChipLab/LinkScope/releases"));
+                }
+            }
+            else
+            {
+                QFile::remove(zipPath);
+                QMessageBox::warning(this,"错误","下载失败："+r->errorString()+"\n请到GitHub手动下载");
+                QDesktopServices::openUrl(QUrl("https://github.com/OpenChipLab/LinkScope/releases"));
+            }
+            r->deleteLater();
+            manager->deleteLater();
+        }
+    );
 }
 
 //检查后台是否存在openocd进程，存在的话询问用户是否关闭
