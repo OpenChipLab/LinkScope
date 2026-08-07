@@ -5,9 +5,11 @@
 #include <QProcess>
 #include <qcoreapplication.h>
 #include <qfile.h>
-#include <qregexp.h>
+#include <QFileInfo>
+#include <QRegExp>
+#include <QRegularExpression>
 #include <qdebug.h>
-#include <QTime>
+#include <QElapsedTimer>
 
 class GDBProcess : public QObject
 {
@@ -20,6 +22,7 @@ public:
     void stop();
     void connectToRemote(const QString &addr);
     void disconnectFromRemote();
+    bool isRunning();//检查GDB进程是否正在运行
     void setTempSymbolFileName(const QString &name);
     void loadSymbolFile(const QString &path);
     void unloadSymbolFile();
@@ -35,6 +38,7 @@ public:
 private:
     QProcess *process;
     QString tempSymbolFileName;
+    QString gdbDir;//GDB所在目录路径
 };
 
 #endif // GDBPROCESS_H

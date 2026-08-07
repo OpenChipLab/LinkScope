@@ -1,5 +1,80 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
+#include <QCompleter>
+#include <QSortFilterProxyModel>
+#include <QLineEdit>
+#include <QStyledItemDelegate>
+#include <QShortcut>
+#include <QToolButton>
+#include <QFileInfo>
+#include <QHBoxLayout>
+#include <QVBoxLayout>
+
+//默认图线颜色列表，添加变量时按顺序循环取色
+static const QList<QColor> defaultLineColors={
+    QColor("#e6194B"),//红
+    QColor("#3cb44b"),//绿
+    QColor("#4363d8"),//蓝
+    QColor("#f58231"),//橙
+    QColor("#911eb4"),//紫
+    QColor("#42d4f4"),//青
+    QColor("#f032e6"),//品红
+    QColor("#bfef45"),//黄绿
+    QColor("#fabed4"),//粉
+    QColor("#469990"),//深青
+    QColor("#dcbeff"),//淡紫
+    QColor("#9A6324"),//棕
+    QColor("#fffac8"),//淡黄
+    QColor("#800000"),//暗红
+    QColor("#aaffc3"),//薄荷绿
+    QColor("#808000"),//橄榄
+    QColor("#ffd8b1"),//杏色
+    QColor("#000075"),//深蓝
+    QColor("#a9a9a9"),//灰
+    QColor("#000000"),//黑
+};
+
+//获取下一个默认图线颜色
+static QColor getNextDefaultLineColor(int varCount)
+{
+    if(defaultLineColors.isEmpty())
+        return QColor(Qt::black);
+    return defaultLineColors.at(varCount%defaultLineColors.size());
+}
+
+//表格占位提示文本
+static const QString varNamePlaceholder=QStringLiteral("＋ 输入变量名后回车添加");
+static const QString editValuePlaceholder=QStringLiteral("双击写入新值");
+
+//按颜色亮度选择对比文字颜色（用于色块上的文字）
+static QBrush contrastTextBrush(const QColor &c)
+{
+    qreal lum=0.299*c.redF()+0.587*c.greenF()+0.114*c.blueF();
+    return QBrush(lum>0.6?QColor(Qt::black):QColor(Qt::white));
+}
+
+//编辑占位单元格时自动清空编辑器，避免用户手动删除占位文本
+class PlaceholderClearDelegate : public QStyledItemDelegate
+{
+public:
+    PlaceholderClearDelegate(const QString &placeholder,QObject *parent=nullptr)
+        :QStyledItemDelegate(parent),ph(placeholder){}
+    void setEditorData(QWidget *editor,const QModelIndex &index) const override
+    {
+        if(index.data(Qt::DisplayRole).toString()==ph)
+        {
+            QLineEdit *le=qobject_cast<QLineEdit*>(editor);
+            if(le)
+            {
+                le->clear();
+                return;
+            }
+        }
+        QStyledItemDelegate::setEditorData(editor,index);
+    }
+private:
+    QString ph;
+};
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -10,20 +85,73 @@ MainWindow::MainWindow(QWidget *parent)
 
     setStylesheet();//设置全局样式表
 
-    graph=new GraphWindow();//创建绘图窗口
-    graph->setVarList(&varList);
-    connect(ui->action_show_graph,&QAction::toggled,this,[=](bool checked){graph->setHidden(!checked);});//绑定菜单项到窗口开关
-    connect(graph,&QDialog::rejected,this,[=]{ui->action_show_graph->setChecked(false);});//当窗口关闭时取消勾选菜单
+    //变量页：表格+底部工具栏容器
+    QWidget *varTab=new QWidget(this);
+    QVBoxLayout *varTabLayout=new QVBoxLayout(varTab);
+    varTabLayout->setContentsMargins(0,0,0,0);
+    varTabLayout->addWidget(ui->tb_var);
+    QHBoxLayout *varToolLayout=new QHBoxLayout();
+    QPushButton *bt_add_var=new QPushButton("添加变量");
+    bt_add_var->setToolTip("在表格末尾的占位行输入变量名，回车添加");
+    connect(bt_add_var,&QPushButton::clicked,this,[this](){
+        ui->tabWidget->setCurrentIndex(0);
+        int row=tableModel->rowCount()-1;
+        if(row>=0)
+        {
+            QModelIndex idx=tableModel->index(row,0);
+            ui->tb_var->setCurrentIndex(idx);
+            ui->tb_var->edit(idx);
+        }
+    });
+    QToolButton *bt_del_var=new QToolButton();
+    bt_del_var->setDefaultAction(ui->action_del_var);
+    QToolButton *bt_del_all=new QToolButton();
+    bt_del_all->setDefaultAction(ui->action_del_all);
+    QToolButton *bt_export=new QToolButton();
+    bt_export->setDefaultAction(ui->action_export);
+    varToolLayout->addWidget(bt_add_var);
+    varToolLayout->addWidget(bt_del_var);
+    varToolLayout->addWidget(bt_del_all);
+    varToolLayout->addStretch();
+    varToolLayout->addWidget(bt_export);
+    varTabLayout->addLayout(varToolLayout);
+
+    //Tab页顺序：变量→选择→绘图→日志，符合"选变量→看波形→查日志"的工作流
+    ui->tabWidget->addTab(varTab,QString::fromUtf8("变量"));
 
     listWindow=new ListWindow();//创建选择窗口
     connect(listWindow,SIGNAL(add2Edit(const QString &)),this,SLOT(slotOnVarAdd2Edit(const QString &)));
     connect(listWindow,SIGNAL(add2List(const QString &)),this,SLOT(slotOnVarAdd2List(const QString &)));
-    connect(ui->action_show_selector,&QAction::toggled,this,[=](bool checked){listWindow->setHidden(!checked);});
-    connect(listWindow,&QDialog::rejected,this,[=]{ui->action_show_selector->setChecked(false);});
+    ui->tabWidget->addTab(listWindow,QString::fromUtf8("选择"));
+
+    graph=new GraphWindow();//创建绘图窗口
+    graph->setVarList(&varList);
+    ui->tabWidget->addTab(graph,QString::fromUtf8("绘图"));
+    connect(graph,&GraphWindow::exportRequested,this,&MainWindow::on_action_export_triggered);//绘图页导出CSV按钮
 
     logWindow=new LogWindow();//创建日志窗口
-    connect(ui->action_show_log,&QAction::toggled,this,[=](bool checked){logWindow->setHidden(!checked);});
-    connect(logWindow,&QDialog::rejected,this,[=]{ui->action_show_log->setChecked(false);});
+    ui->tabWidget->addTab(logWindow,QString::fromUtf8("日志"));
+
+    //窗口菜单切换到对应标签页
+    connect(ui->action_show_var,&QAction::triggered,this,[=]{ui->tabWidget->setCurrentIndex(0);});
+    connect(ui->action_show_selector,&QAction::triggered,this,[=]{ui->tabWidget->setCurrentIndex(1);});
+    connect(ui->action_show_graph,&QAction::triggered,this,[=]{ui->tabWidget->setCurrentIndex(2);});
+    connect(ui->action_show_log,&QAction::triggered,this,[=]{ui->tabWidget->setCurrentIndex(3);});
+    //标签页切换时同步菜单勾选状态
+    connect(ui->tabWidget,&QTabWidget::currentChanged,this,&MainWindow::slotTabChanged);
+
+    //固定显示底部控制区菜单切换
+    connect(ui->action_pin_bottom,&QAction::toggled,this,[this](bool checked){
+        bottomPinned=checked;
+        slotTabChanged(ui->tabWidget->currentIndex());
+    });
+
+    //快捷键：F5连接/断开，Ctrl+R复位并运行
+    new QShortcut(QKeySequence(Qt::Key_F5),this,[this]{on_bt_conn_clicked();});
+    new QShortcut(QKeySequence("Ctrl+R"),this,[this]{if(ui->bt_reset->isEnabled()) on_bt_reset_clicked();});
+    //在按钮提示中补充快捷键说明
+    ui->bt_conn->setToolTip(ui->bt_conn->toolTip() + " (F5)");
+    ui->bt_reset->setToolTip(ui->bt_reset->toolTip() + " (Ctrl+R)");
 
     stampTimer=new QElapsedTimer();//创建并运行时间戳定时器
     stampTimer->start();
@@ -68,8 +196,11 @@ MainWindow::MainWindow(QWidget *parent)
     loadConfFileList();//从openocd文件夹中读取配置文件列表
     loadGlobalConf();//加载软件全局配置
     loadFromFile("autosave.ini");//加载自动保存的工程配置
+    refreshSerialPorts();//启动时自动填充串口列表
 
     watchTimer->setInterval(1000/configWindowParam.sampleFreq);
+
+    updateConnStateLabel(false);//初始化连接状态标签与窗口标题
 
     QTimer::singleShot(100,this,&MainWindow::checkOpenocdProcess);//窗口加载完成后检查是否有正在运行的openocd进程
 }
@@ -95,9 +226,6 @@ MainWindow::~MainWindow()
     delete watchTimer;
     delete tableTimer;
     delete logTimer;
-    delete graph;
-    delete listWindow;
-    delete logWindow;
 }
 
 //按键事件，监听DEL键按下，用于删除单个变量
@@ -132,9 +260,6 @@ void MainWindow::closeEvent(QCloseEvent *event)
 {
     Q_UNUSED(event);
     saveGlobalConf();//保存软件全局设置
-    graph->close();//关闭各窗口，退出软件
-    listWindow->close();
-    logWindow->close();
 }
 
 //表格被编辑，添加变量或修改变量值
@@ -144,38 +269,71 @@ void MainWindow::slotTableEdit(QModelIndex topleft, QModelIndex bottomright)
     if(topleft.column()==0 && topleft.row()==varList.size())//若编辑的是最后一行的变量名，进行变量添加
     {
         QString name=tableModel->item(topleft.row(),0)->text();
-        if(!name.isEmpty())
+        if(name.isEmpty()||name==varNamePlaceholder)//内容为空或未修改占位文本，恢复占位提示
         {
-            VarInfo var;//创建一个默认配置的变量并添加到列表
-            var.name=name;
-            var.rawValue="";
-            var.enableScope=true;
-            var.lineColor=QColor(Qt::black);
-            varList.append(var);
-
-            redrawTable();//重绘表格
-
-            if(connected)//若正在连接状态则向gdb发送新的变量列表
-                updateGDBList();
+            tableModel->blockSignals(true);
+            QStandardItem *item=tableModel->item(topleft.row(),0);
+            item->setText(varNamePlaceholder);
+            item->setForeground(QBrush(QColor(160,160,160)));
+            tableModel->blockSignals(false);
+            return;
         }
+        VarInfo var;//创建一个默认配置的变量并添加到列表
+        var.name=name;
+        var.rawValue="";
+        var.enableScope=true;
+        var.lineColor=getNextDefaultLineColor(varList.size());//按默认颜色顺序取色
+        varList.append(var);
+
+        redrawTable();//重绘表格
+
+        if(connected)//若正在连接状态则向gdb发送新的变量列表
+            updateGDBList();
     }
     else if(topleft.column()==2 && topleft.row()!=varList.size())//若编辑的是第二列，表示需进行变量值修改
     {
-        QString name=varList.at(topleft.row()).name;
-        QString valueStr=tableModel->item(topleft.row(),2)->text();
-        if(!valueStr.isEmpty())
+        QStandardItem *item=tableModel->item(topleft.row(),2);
+        QString valueStr=item->text();
+        if(!connected)
         {
-            gdb->setVarValue(name,valueStr.toDouble());//向gdb发送命令写入变量值
-            tableModel->item(topleft.row(),2)->setText("");//清空编辑框
+            statusBar()->showMessage("未连接目标，无法写入变量值",3000);
         }
+        else if(!valueStr.isEmpty() && valueStr!=editValuePlaceholder)
+        {
+            QString name=varList.at(topleft.row()).name;
+            gdb->setVarValue(name,valueStr.toDouble());//向gdb发送命令写入变量值
+        }
+        //恢复占位提示
+        tableModel->blockSignals(true);
+        item->setText(editValuePlaceholder);
+        item->setForeground(QBrush(QColor(160,160,160)));
+        tableModel->blockSignals(false);
     }
 }
 
 //watch定时器触发，进行一次变量查看
 void MainWindow::slotWatchTimerTrig()
 {
+    if(!connected)//已断开连接则不再采样，避免阻塞主线程
+        return;
     if(isWatchProcessing)//若上次查看还未完成则直接退出
         return;
+    if(!gdb->isRunning())//GDB进程已退出，停止采样
+    {
+        watchTimer->stop();
+        tableTimer->stop();
+        if(logTimer->isActive())
+            logTimer->stop();
+        connected=false;
+        ui->bt_conn->setText("连接目标");
+        ui->bt_conn->setEnabled(true);
+        ui->bt_reset->setEnabled(false);
+        ui->rb_openocd->setEnabled(true);
+        ui->rb_serialocd->setEnabled(true);
+        updateConnStateLabel(false);
+        QMessageBox::warning(this,"连接断开","GDB进程异常退出，连接已断开。");
+        return;
+    }
     isWatchProcessing=true;
 
     qint64 timestamp=stampTimer->nsecsElapsed()/1000;//获取时间戳
@@ -228,7 +386,7 @@ void MainWindow::slotLogTimerTrig()
             if(numList[pos]==0)
                 strNum++;
             else
-                logList[strNum].append(numList[pos]);
+                logList[strNum].append(QChar(numList[pos]));
         }
         logWindow->addLog(attr,logList[0],logList[1],logList[2].toULongLong(),logList[3]);//向日志窗口添加一条日志
     }
@@ -237,7 +395,7 @@ void MainWindow::slotLogTimerTrig()
 //选择器窗口添加到编辑框槽函数
 void MainWindow::slotOnVarAdd2Edit(const QString &name)
 {
-    tableModel->disconnect(this,SLOT(slotTableEdit(QModelIndex,QModelIndex)));//断开信号连接，否则触发后会直接添加到列表
+    tableModel->disconnect(this,SLOT(slotTableEdit(QModelIndex,QModelIndex)));//断开信号连接，否则填入编辑框时会直接添加到列表
     tableModel->item(tableModel->rowCount()-1,0)->setText(name);
     connect(tableModel,SIGNAL(dataChanged(QModelIndex,QModelIndex)),this,SLOT(slotTableEdit(QModelIndex,QModelIndex)));//恢复信号连接
 }
@@ -245,14 +403,33 @@ void MainWindow::slotOnVarAdd2Edit(const QString &name)
 //选择器窗口添加到列表槽函数
 void MainWindow::slotOnVarAdd2List(const QString &name)
 {
-    QStandardItem *editItem=tableModel->item(tableModel->rowCount()-1,0);
-    editItem->setText("");//清空编辑框
-    editItem->setText(name);//在编辑框中填入变量名，会直接添加到列表中
+    if(name.isEmpty())
+        return;
+    //检查是否已存在同名变量，避免重复添加
+    for(int i=0;i<varList.size();i++)
+    {
+        if(varList.at(i).name==name)
+            return;
+    }
+    VarInfo var;
+    var.name=name;
+    var.rawValue="";
+    var.enableScope=true;
+    var.lineColor=getNextDefaultLineColor(varList.size());
+    varList.append(var);
+
+    redrawTable();
+
+    if(connected)
+        updateGDBList();
 }
 
 //发生连接错误时的槽函数
 void MainWindow::slotOnConnErrorOccur(const QString &info)
 {
+    if(connErrorShown)//已有错误弹窗显示中，避免通信持续超时导致弹窗堆积卡死界面
+        return;
+    connErrorShown=true;
     if(connected)
         setConnState(false);
     QMessageBox::information(this,"连接错误",info);
@@ -286,6 +463,19 @@ void MainWindow::setConnState(bool connect)
         {
             if(!ui->cb_ext_openocd->isChecked())//使用内置openocd进程
             {
+                //校验下拉框中的文本是否为列表中的有效项
+                if(ui->cb_interface->findText(ui->cb_interface->currentText())<0)
+                {
+                    QMessageBox::warning(this,"连接错误","调试器类型无效，请从列表中选择有效的配置文件。");
+                    ui->bt_conn->setEnabled(true);
+                    return;
+                }
+                if(ui->cb_target->findText(ui->cb_target->currentText())<0)
+                {
+                    QMessageBox::warning(this,"连接错误","目标芯片无效，请从列表中选择有效的配置文件。");
+                    ui->bt_conn->setEnabled(true);
+                    return;
+                }
                 openocd->start(ui->cb_interface->currentText(),ui->cb_target->currentText(),configWindowParam.ocdParam,configWindowParam.gdbPort);//运行openocd进程进行目标连接
                 sleep(500);//等待500ms
                 if(openocd->isRunning())
@@ -343,6 +533,29 @@ void MainWindow::setConnState(bool connect)
             ui->rb_serialocd->setEnabled(false);
 
             connected=true;//更新连接标志
+            connErrorShown=false;//重置错误弹窗标志
+
+            //更新连接状态文字标签与窗口标题
+            QString connInfo;
+            if(ui->rb_openocd->isChecked())
+                connInfo=QString("%1 @ %2").arg(ui->cb_interface->currentText().replace(".cfg","")).arg(ui->cb_target->currentText().replace(".cfg",""));
+            else
+                connInfo=ui->cb_com->currentText();
+            updateConnStateLabel(true,connInfo);
+
+            //弹出连接成功提示
+            if(ui->rb_openocd->isChecked())
+            {
+                QString interfaceName=ui->cb_interface->currentText().replace(".cfg","");
+                QString targetName=ui->cb_target->currentText().replace(".cfg","");
+                QMessageBox::information(this,"连接成功",
+                    QString("已通过 %1 调试器成功连接至 %2").arg(interfaceName).arg(targetName));
+            }
+            else if(ui->rb_serialocd->isChecked())
+            {
+                QMessageBox::information(this,"连接成功",
+                    QString("已通过串口 %1 成功连接至目标").arg(ui->cb_com->currentText()));
+            }
         }
         ui->bt_conn->setEnabled(true);//恢复连接按钮
     }
@@ -363,6 +576,27 @@ void MainWindow::setConnState(bool connect)
         ui->rb_openocd->setEnabled(true);//使能连接方式选择
         ui->rb_serialocd->setEnabled(true);
         connected=false;//更新连接标志
+        updateConnStateLabel(false);//更新连接状态文字标签与窗口标题
+    }
+}
+
+//更新连接状态文字标签与窗口标题
+void MainWindow::updateConnStateLabel(bool isConnected,const QString &info)
+{
+    if(isConnected)
+    {
+        ui->lab_conn_state->setText("已连接: "+info);
+        ui->lab_conn_state->setStyleSheet("color: #1a7f37;");
+        QString title="LinkScope - "+info;
+        if(axfChosen)
+            title+=QString(" (%1)").arg(QFileInfo(ui->txt_axf_path->text()).fileName());
+        setWindowTitle(title);
+    }
+    else
+    {
+        ui->lab_conn_state->setText("未连接");
+        ui->lab_conn_state->setStyleSheet("color: #888888;");
+        setWindowTitle("LinkScope - 未连接");
     }
 }
 
@@ -379,14 +613,56 @@ void MainWindow::loadConfFileList()
 {
     ui->cb_interface->clear();
     ui->cb_target->clear();
-    QDir interfaceDir(QCoreApplication::applicationDirPath()+"/openocd/share/openocd/scripts/interface");
+    QString baseDir=QCoreApplication::applicationDirPath()+"/openocd/share/openocd/scripts";
+    QDir interfaceDir(baseDir+"/interface");
+    if(!interfaceDir.exists())
+        qDebug()<<"LinkScope: interface config directory not found:"<<interfaceDir.path();
     interfaceDir.setFilter(QDir::Files);
     foreach(QFileInfo fileInfo,interfaceDir.entryInfoList())
         ui->cb_interface->addItem(fileInfo.fileName());
-    QDir targetDir(QCoreApplication::applicationDirPath()+"/openocd/share/openocd/scripts/target");
+    QDir targetDir(baseDir+"/target");
+    if(!targetDir.exists())
+        qDebug()<<"LinkScope: target config directory not found:"<<targetDir.path();
     targetDir.setFilter(QDir::Files);
     foreach(QFileInfo fileInfo,targetDir.entryInfoList())
         ui->cb_target->addItem(fileInfo.fileName());
+
+    //为下拉框配置搜索过滤功能
+    setupComboBoxSearch(ui->cb_interface);
+    setupComboBoxSearch(ui->cb_target);
+
+    //首次使用时默认选中ch347调试器
+    int idx=ui->cb_interface->findText("ch347.cfg");
+    if(idx>=0)
+        ui->cb_interface->setCurrentIndex(idx);
+}
+
+//为QComboBox配置可搜索功能，输入文字时自动过滤下拉列表
+void MainWindow::setupComboBoxSearch(QComboBox *comboBox)
+{
+    comboBox->setEditable(true);//允许编辑，启用行编辑框
+    comboBox->setInsertPolicy(QComboBox::NoInsert);//禁止将用户输入的文本作为新项插入列表
+    comboBox->lineEdit()->setPlaceholderText("搜索...");//设置占位提示文字
+
+    //创建带过滤功能的补全器
+    QCompleter *completer=new QCompleter(comboBox);
+    QSortFilterProxyModel *proxyModel=new QSortFilterProxyModel(comboBox);
+    proxyModel->setSourceModel(comboBox->model());
+    completer->setModel(proxyModel);
+    completer->setCaseSensitivity(Qt::CaseInsensitive);//不区分大小写
+    completer->setCompletionMode(QCompleter::PopupCompletion);//弹出匹配列表
+    completer->setFilterMode(Qt::MatchContains);//包含匹配，而非仅前缀匹配
+    comboBox->setCompleter(completer);
+
+    //用户输入时更新过滤模型（过滤时不区分大小写）
+    connect(comboBox->lineEdit(),&QLineEdit::textChanged,[=](const QString &text){
+        proxyModel->setFilterCaseSensitivity(Qt::CaseInsensitive);
+        proxyModel->setFilterFixedString(text);
+    });
+    //选中项变更时重置过滤，显示全部项
+    connect(comboBox,QOverload<int>::of(&QComboBox::currentIndexChanged),[=](){
+        proxyModel->invalidate();
+    });
 }
 
 //设置axf文件按钮点击，弹出文件选框，读取用户选择的路径
@@ -416,6 +692,9 @@ void MainWindow::initTable()
     connect(tableModel,SIGNAL(dataChanged(QModelIndex,QModelIndex)),this,SLOT(slotTableEdit(QModelIndex,QModelIndex)));
     ui->tb_var->setModel(tableModel);//绑定表格model
     ui->tb_var->horizontalHeader()->setMinimumSectionSize(150);//设置最小列宽150
+    //占位单元格进入编辑时自动清空编辑器
+    ui->tb_var->setItemDelegateForColumn(0,new PlaceholderClearDelegate(varNamePlaceholder,ui->tb_var));
+    ui->tb_var->setItemDelegateForColumn(2,new PlaceholderClearDelegate(editValuePlaceholder,ui->tb_var));
 }
 
 //重绘表格，设置表头并添加各变量信息
@@ -434,20 +713,29 @@ void MainWindow::redrawTable()
     for(int i=0;i<varList.size();i++)//依次添加各变量信息
     {
         tableModel->setItem(i,0,new QStandardItem(varList.at(i).name));
-        tableModel->setItem(i,1,new QStandardItem(varList.at(i).rawValue));
-        tableModel->setItem(i,2,new QStandardItem(""));
+        tableModel->setItem(i,1,new QStandardItem(varList.at(i).rawValue.isEmpty()?QString("—"):varList.at(i).rawValue));
+        QStandardItem *editItem=new QStandardItem(editValuePlaceholder);
+        editItem->setForeground(QBrush(QColor(160,160,160)));
+        tableModel->setItem(i,2,editItem);
         QStandardItem *checkItem=new QStandardItem();
         checkItem->setCheckable(true);
         checkItem->setCheckState(varList.at(i).enableScope?Qt::Checked:Qt::Unchecked);
         tableModel->setItem(i,3,checkItem);
-        tableModel->setItem(i,4,new QStandardItem(varList.at(i).lineColor.name()));
-        tableModel->item(i,4)->setForeground(QBrush(varList.at(i).lineColor));
-        tableModel->item(i,0)->setFlags(Qt::ItemIsEnabled);
+        QColor lineColor=varList.at(i).lineColor;
+        QStandardItem *colorItem=new QStandardItem(lineColor.name());
+        colorItem->setBackground(QBrush(lineColor));//色块预览
+        colorItem->setForeground(contrastTextBrush(lineColor));//按亮度选择文字颜色
+        tableModel->setItem(i,4,colorItem);
+        tableModel->item(i,0)->setCheckable(true);//第一列加复选框，用于批量选择
+        tableModel->item(i,0)->setCheckState(Qt::Unchecked);
+        tableModel->item(i,0)->setFlags(Qt::ItemIsEnabled|Qt::ItemIsUserCheckable);
         tableModel->item(i,1)->setFlags(Qt::ItemIsEnabled);
         tableModel->item(i,4)->setFlags(Qt::ItemIsEnabled);
     }
     int lastRow=varList.size();
-    tableModel->setItem(lastRow,0,new QStandardItem(""));//末尾添加空行，用于用户添加变量
+    QStandardItem *addItem=new QStandardItem(varNamePlaceholder);//末尾添加占位行，用于用户添加变量
+    addItem->setForeground(QBrush(QColor(160,160,160)));
+    tableModel->setItem(lastRow,0,addItem);
 
     ui->tb_var->horizontalHeader()->restoreState(horiHeaderState);//恢复列宽数据
     ui->tb_var->resizeColumnToContents(0);//根据第一列内容自动调整列宽
@@ -466,7 +754,7 @@ void MainWindow::updateGDBList()
 void MainWindow::saveToFile(const QString &filename)
 {
     QSettings settings(filename,QSettings::IniFormat);
-    settings.setIniCodec("GBK");
+    // Qt6: QSettings 默认使用 UTF-8，setIniCodec 已移除
 
     settings.beginGroup("Global");//写入全局配置
     settings.setValue("HoriHeader",ui->tb_var->horizontalHeader()->saveState());
@@ -505,16 +793,16 @@ void MainWindow::saveToFile(const QString &filename)
 void MainWindow::loadFromFile(const QString &filename)
 {
     QSettings settings(filename,QSettings::IniFormat);
-    settings.setIniCodec("GBK");
+    // Qt6: QSettings 默认使用 UTF-8，setIniCodec 已移除
 
     settings.beginGroup("Global");//读取全局配置
     if(settings.contains("HoriHeader"))
         ui->tb_var->horizontalHeader()->restoreState(settings.value("HoriHeader").toByteArray());
     ui->rb_openocd->setChecked(settings.value("OpenocdMode",true).toBool());
     ui->rb_serialocd->setChecked(settings.value("SerialocdMode",false).toBool());
-    ui->cb_interface->setCurrentText(settings.value("Interface").toString());
+    ui->cb_interface->setCurrentText(settings.value("Interface","ch347.cfg").toString());
     ui->cb_target->setCurrentText(settings.value("Target").toString());
-    axfChosen=settings.value("AxfChosen",true).toBool();
+    axfChosen=settings.value("AxfChosen",false).toBool();
     ui->txt_axf_path->setText(settings.value("AxfPath").toString());
     ui->cb_log->setChecked(settings.value("LogEnabled",false).toBool());
     int varNum=settings.value("VarNum").toInt();    
@@ -585,22 +873,46 @@ bool MainWindow::exportCSV(const QString &filename)
 void MainWindow::loadGlobalConf()
 {
     QSettings settings("conf.ini",QSettings::IniFormat);
-    settings.setIniCodec("GBK");
+    // Qt6: QSettings 默认使用 UTF-8，setIniCodec 已移除
 
-    ui->action_show_graph->setChecked(settings.value("GraphWindowOpen",true).toBool());
-    ui->action_show_selector->setChecked(settings.value("ListWindowOpen",true).toBool());
-    ui->action_show_log->setChecked(settings.value("LogWindowOpen",true).toBool());
+    //恢复活动标签页索引
+    int activeTab=0;
+    if(settings.contains("ActiveTab"))
+    {
+        activeTab=settings.value("ActiveTab",0).toInt();
+        //兼容旧版3-Tab配置：旧0=绘图→新2, 旧1=选择→新1, 旧2=日志→新3
+        if(!settings.contains("ActiveTabV2"))
+        {
+            int oldTab=activeTab;
+            if(oldTab==0) activeTab=2;//绘图
+            else if(oldTab==1) activeTab=1;//选择
+            else if(oldTab==2) activeTab=3;//日志
+        }
+    }
+    else
+    {
+        //兼容更早的布尔键配置：映射到新Tab索引（变量0/选择1/绘图2/日志3）
+        if(settings.value("GraphWindowOpen",true).toBool()) activeTab=2;
+        else if(settings.value("ListWindowOpen",true).toBool()) activeTab=1;
+        else if(settings.value("LogWindowOpen",true).toBool()) activeTab=3;
+        else activeTab=0;//默认显示变量Tab
+    }
+    if(activeTab>=0 && activeTab<ui->tabWidget->count())
+        ui->tabWidget->setCurrentIndex(activeTab);
+    bottomPinned=settings.value("BottomPinned",false).toBool();//恢复底部控制区固定状态
+    ui->action_pin_bottom->setChecked(bottomPinned);
+    slotTabChanged(ui->tabWidget->currentIndex());//初始化菜单勾选状态
 }
 
 //保存全局配置
 void MainWindow::saveGlobalConf()
 {
     QSettings settings("conf.ini",QSettings::IniFormat);
-    settings.setIniCodec("GBK");
+    // Qt6: QSettings 默认使用 UTF-8，setIniCodec 已移除
 
-    settings.setValue("GraphWindowOpen",!graph->isHidden());
-    settings.setValue("ListWindowOpen",!listWindow->isHidden());
-    settings.setValue("LogWindowOpen",!logWindow->isHidden());
+    settings.setValue("ActiveTab",ui->tabWidget->currentIndex());
+    settings.setValue("ActiveTabV2",true);//标记4-Tab版本，用于加载时兼容旧值
+    settings.setValue("BottomPinned",bottomPinned);//保存底部控制区固定状态
 }
 
 //复位按钮点击，向gdb发送复位指令
@@ -610,31 +922,28 @@ void MainWindow::on_bt_reset_clicked()
         gdb->runCmd("monitor reset\r\n");
 }
 
-//表格双击事件，进行图线颜色修改
-void MainWindow::on_tb_var_doubleClicked(const QModelIndex &index)
-{
-    if(index.column()==4&&index.row()<varList.size())//点击的是第4列，说明要修改颜色
-    {
-        QStandardItem *item=tableModel->item(index.row(),index.column());
-        QColorDialog colorDialog(this);//弹出颜色选择框，请求用户选择颜色
-        colorDialog.setWindowTitle("请选择颜色");
-        colorDialog.setCurrentColor(QColor(item->text()));
-        if(colorDialog.exec()==QColorDialog::Accepted)//用户确定了颜色选择
-        {
-            QColor color=colorDialog.selectedColor();//获取用户选择的颜色
-            varList[index.row()].lineColor=color;
-            item->setForeground(QBrush(color));
-            item->setText(color.name());
-        }
-    }
-}
-
 //表格单击事件
 void MainWindow::on_tb_var_clicked(const QModelIndex &index)
 {
     if(index.column()==3&&index.row()<varList.size())//在第3列上，表示用户切换了绘图使能状态
     {
         varList[index.row()].enableScope=(tableModel->item(index.row(),index.column())->checkState()==Qt::Checked);
+    }
+
+    if(index.column()==4&&index.row()<varList.size())//在第4列上，表示用户要修改图线颜色
+    {
+        QStandardItem *item=tableModel->item(index.row(),index.column());
+        QColorDialog colorDialog(this);//弹出颜色选择框，请求用户选择颜色
+        colorDialog.setWindowTitle("请选择颜色");
+        colorDialog.setCurrentColor(varList[index.row()].lineColor);
+        if(colorDialog.exec()==QColorDialog::Accepted)//用户确定了颜色选择
+        {
+            QColor color=colorDialog.selectedColor();//获取用户选择的颜色
+            varList[index.row()].lineColor=color;//更新变量列表中的颜色
+            item->setBackground(QBrush(color));//更新色块
+            item->setForeground(contrastTextBrush(color));//按亮度选择文字颜色
+            item->setText(color.name());//更新表格文本
+        }
     }
 
     if(index.column()==0&&index.row()<varList.size())//在变量名列，表示用户选中了该变量
@@ -773,26 +1082,32 @@ void MainWindow::on_action_feedback_triggered()
 //删除选中变量槽函数
 void MainWindow::on_action_del_var_triggered()
 {
-    if(ui->tb_var->currentIndex().column()==0)//确定已选中某个变量的变量名
+    //删除已勾选的变量（批量）
+    QList<int> checkedRows;
+    for(int i=0;i<varList.size();i++)
     {
-        int index=ui->tb_var->currentIndex().row();//获取所选变量的下标
-        if(index<varList.size())
-        {
-            varList.removeAt(index);//删除变量
-            redrawTable();
-
-            if(connected)//若正在连接状态则向gdb发送新的变量列表
-                updateGDBList();
-        }
+        QStandardItem *item=tableModel->item(i,0);
+        if(item && item->checkState()==Qt::Checked)
+            checkedRows.prepend(i);//倒序收集，从后往前删避免下标偏移
     }
+
+    if(checkedRows.isEmpty())//没有勾选任何变量时不删除，避免误删当前焦点行
+    {
+        QMessageBox::information(this,"提示","请先勾选要删除的变量");
+        return;
+    }
+
+    foreach(int index,checkedRows)
+        varList.removeAt(index);
+    redrawTable();
+    if(connected)
+        updateGDBList();
 }
 
 //检查更新
 void MainWindow::checkUpdate()
 {
     QNetworkAccessManager *manager=new QNetworkAccessManager;
-    if(manager->networkAccessible()!=QNetworkAccessManager::Accessible)
-        manager->setNetworkAccessible(QNetworkAccessManager::Accessible);
     connect(manager,&QNetworkAccessManager::finished,
         [=](QNetworkReply *reply){ //解析收到的网络数据
             if(reply->error()==QNetworkReply::NoError)
@@ -880,13 +1195,21 @@ void MainWindow::on_rb_openocd_toggled(bool checked)
 void MainWindow::on_rb_serialocd_toggled(bool checked)
 {
     ui->box_serial->setEnabled(checked);
+    if(checked)//切换到串口模式时自动刷新串口列表
+        refreshSerialPorts();
+}
+
+//刷新串口列表（清空后重新枚举可用串口）
+void MainWindow::refreshSerialPorts()
+{
+    ui->cb_com->clear();
+    ui->cb_com->addItems(serialocd->getSerialList());
 }
 
 //刷新串口点击
 void MainWindow::on_bt_refresh_serial_clicked()
 {
-    ui->cb_com->clear();
-    ui->cb_com->addItems(serialocd->getSerialList());
+    refreshSerialPorts();
 }
 
 //日志使能状态切换
@@ -924,9 +1247,38 @@ void MainWindow::on_action_config_triggered()
 //清空查看列表
 void MainWindow::on_action_del_all_triggered()
 {
+    QMessageBox msgBox;
+    msgBox.setWindowTitle("提示");
+    msgBox.setText("确认要删除所有变量吗？");
+    msgBox.setStandardButtons(QMessageBox::Yes|QMessageBox::No);
+    msgBox.setDefaultButton(QMessageBox::No);
+    if(msgBox.exec()!=QMessageBox::Yes)//用户确认后才清空
+        return;
+
     varList.clear();//删除所有变量
     redrawTable();//重绘表格
 
     if(connected)//若正在连接状态则向gdb发送新的变量列表
         updateGDBList();
+}
+
+//标签页切换时同步菜单勾选状态
+void MainWindow::slotTabChanged(int index)
+{
+    ui->action_show_var->blockSignals(true);
+    ui->action_show_graph->blockSignals(true);
+    ui->action_show_selector->blockSignals(true);
+    ui->action_show_log->blockSignals(true);
+
+    ui->action_show_var->setChecked(index==0);
+    ui->action_show_selector->setChecked(index==1);
+    ui->action_show_graph->setChecked(index==2);
+    ui->action_show_log->setChecked(index==3);
+
+    ui->action_show_var->blockSignals(false);
+    ui->action_show_graph->blockSignals(false);
+    ui->action_show_selector->blockSignals(false);
+    ui->action_show_log->blockSignals(false);
+
+    ui->bottomPanel->setVisible(index!=2 || bottomPinned);//绘图页自动隐藏底部控制区（固定时除外）
 }

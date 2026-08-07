@@ -17,7 +17,7 @@
 #include <qelapsedtimer.h>
 #include <qcolordialog.h>
 #include <qsettings.h>
-#include <qregexp.h>
+#include <QRegExp>
 #include <qdesktopservices.h>
 #include <listwindow.h>
 #include <helpwindow.h>
@@ -32,6 +32,7 @@
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
+class QComboBox;
 QT_END_NAMESPACE
 
 class MainWindow : public QMainWindow
@@ -55,7 +56,6 @@ private slots:
     void on_bt_conn_clicked();
     void on_bt_set_axf_clicked();
     void on_bt_reset_clicked();
-    void on_tb_var_doubleClicked(const QModelIndex &index);
     void on_tb_var_clicked(const QModelIndex &index);
     void on_tb_var_customContextMenuRequested(const QPoint &pos);
     void on_action_save_triggered();
@@ -75,6 +75,7 @@ private slots:
     void on_cb_ext_openocd_toggled(bool checked);
     void on_action_config_triggered();
     void on_action_del_all_triggered();
+    void slotTabChanged(int index);
 
 private:
     Ui::MainWindow *ui;
@@ -83,6 +84,8 @@ private:
     OpenOCD *openocd;//OpenOCD进程控制
     SerialOCD *serialocd;//串口ocd控制
     bool connected=false;//标记当前是否已连接
+    bool connErrorShown=false;//标记连接错误弹窗是否已显示（防重复堆积）
+    bool bottomPinned=false;//固定显示底部控制区（勾选后绘图页不再自动隐藏）
     QStandardItemModel *tableModel;//表格数据
     QList<VarInfo> varList;//变量列表
     QTimer *watchTimer,*tableTimer,*logTimer,*autosaveTimer;//定时器，用于查看变量值、刷新表格、监视日志和定时保存
@@ -98,8 +101,11 @@ private:
     void checkOpenocdProcess();
     void setStylesheet();
     void setConnState(bool connect);
+    void updateConnStateLabel(bool isConnected,const QString &info=QString());//更新连接状态文字标签与窗口标题
+    void refreshSerialPorts();
     void sleep(uint32_t ms);
     void loadConfFileList();
+    void setupComboBoxSearch(QComboBox *comboBox);
     void initTable();
     void redrawTable();
     void updateGDBList();

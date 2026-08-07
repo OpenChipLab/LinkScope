@@ -14,20 +14,43 @@
    <string>MainWindow</string>
   </property>
   <widget class="QWidget" name="centralwidget">
+   <widget class="QTableView" name="tb_var">
+    <property name="contextMenuPolicy">
+     <enum>Qt::CustomContextMenu</enum>
+    </property>
+   </widget>
    <layout class="QVBoxLayout" name="verticalLayout_2">
     <item>
-     <widget class="QTableView" name="tb_var">
-      <property name="contextMenuPolicy">
-       <enum>Qt::CustomContextMenu</enum>
+     <widget class="QTabWidget" name="tabWidget">
+      <property name="currentIndex">
+       <number>0</number>
       </property>
      </widget>
     </item>
     <item>
-     <layout class="QGridLayout" name="gridLayout">
+     <widget class="QWidget" name="bottomPanel" native="true">
+      <layout class="QVBoxLayout" name="verticalLayout_3">
+       <property name="leftMargin">
+        <number>0</number>
+       </property>
+       <property name="topMargin">
+        <number>0</number>
+       </property>
+       <property name="rightMargin">
+        <number>0</number>
+       </property>
+       <property name="bottomMargin">
+        <number>0</number>
+       </property>
+       <item>
+        <layout class="QGridLayout" name="gridLayout">
       <item row="0" column="0">
        <layout class="QHBoxLayout" name="horizontalLayout_4">
         <item>
          <widget class="QRadioButton" name="rb_openocd">
+          <property name="toolTip">
+           <string>使用调试器（OpenOCD）方式连接目标</string>
+          </property>
           <property name="text">
            <string/>
           </property>
@@ -101,6 +124,9 @@
        <layout class="QHBoxLayout" name="horizontalLayout_5">
         <item>
          <widget class="QRadioButton" name="rb_serialocd">
+          <property name="toolTip">
+           <string>使用串口（SerialOCD）方式连接目标</string>
+          </property>
           <property name="text">
            <string/>
           </property>
@@ -189,13 +215,32 @@
            </property>
           </widget>
          </item>
+         <item>
+          <widget class="QLabel" name="lab_conn_state">
+           <property name="toolTip">
+            <string>当前连接状态</string>
+           </property>
+           <property name="styleSheet">
+            <string notr="true">color: #888888;</string>
+           </property>
+           <property name="text">
+            <string>未连接</string>
+           </property>
+           <property name="alignment">
+            <set>Qt::AlignCenter</set>
+           </property>
+           <property name="wordWrap">
+            <bool>true</bool>
+           </property>
+          </widget>
+         </item>
         </layout>
        </widget>
       </item>
-     </layout>
-    </item>
-    <item>
-     <widget class="QGroupBox" name="groupBox_2">
+        </layout>
+       </item>
+       <item>
+        <widget class="QGroupBox" name="groupBox_2">
       <property name="title">
        <string>工程设置</string>
       </property>
@@ -237,6 +282,9 @@
         </widget>
        </item>
       </layout>
+        </widget>
+       </item>
+      </layout>
      </widget>
     </item>
    </layout>
@@ -252,7 +300,7 @@
    </property>
    <widget class="QMenu" name="menu">
     <property name="title">
-     <string>菜单</string>
+     <string>文件</string>
     </property>
     <addaction name="action_refresh_conf"/>
     <addaction name="separator"/>
@@ -268,20 +316,18 @@
      <string>帮助</string>
     </property>
     <addaction name="action_help"/>
-    <addaction name="separator"/>
-    <addaction name="action_checkupdate"/>
-    <addaction name="action_homepage"/>
-    <addaction name="separator"/>
-    <addaction name="action_feedback"/>
     <addaction name="action_about"/>
    </widget>
    <widget class="QMenu" name="menu_3">
     <property name="title">
      <string>窗口</string>
     </property>
-    <addaction name="action_show_graph"/>
+    <addaction name="action_show_var"/>
     <addaction name="action_show_selector"/>
+    <addaction name="action_show_graph"/>
     <addaction name="action_show_log"/>
+    <addaction name="separator"/>
+    <addaction name="action_pin_bottom"/>
    </widget>
    <addaction name="menu"/>
    <addaction name="menu_3"/>
@@ -291,6 +337,9 @@
   <action name="action_save">
    <property name="text">
     <string>保存配置</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+S</string>
    </property>
    <property name="toolTip">
     <string>保存配置</string>
@@ -303,6 +352,9 @@
    <property name="text">
     <string>导入配置</string>
    </property>
+   <property name="shortcut">
+    <string>Ctrl+O</string>
+   </property>
    <property name="statusTip">
     <string>导入一个界面配置文件</string>
    </property>
@@ -310,6 +362,9 @@
   <action name="action_export">
    <property name="text">
     <string>导出数据</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+E</string>
    </property>
    <property name="statusTip">
     <string>导出采样数据到CSV表格文件</string>
@@ -325,15 +380,26 @@
     <string>关于</string>
    </property>
   </action>
+  <action name="action_show_var">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>变量</string>
+   </property>
+   <property name="statusTip">
+    <string>切换到变量标签页</string>
+   </property>
+  </action>
   <action name="action_show_graph">
    <property name="checkable">
     <bool>true</bool>
    </property>
    <property name="text">
-    <string>绘图窗口</string>
+    <string>绘图</string>
    </property>
    <property name="statusTip">
-    <string>显示或隐藏绘图窗口</string>
+    <string>切换到绘图标签页</string>
    </property>
   </action>
   <action name="action_refresh_conf">
@@ -360,10 +426,10 @@
     <bool>true</bool>
    </property>
    <property name="text">
-    <string>选择窗口</string>
+    <string>选择</string>
    </property>
    <property name="statusTip">
-    <string>显示或隐藏变量选择窗口</string>
+    <string>切换到变量选择标签页</string>
    </property>
   </action>
   <action name="action_feedback">
@@ -384,10 +450,10 @@
     <bool>true</bool>
    </property>
    <property name="text">
-    <string>日志窗口</string>
+    <string>日志</string>
    </property>
    <property name="statusTip">
-    <string>显示或隐藏日志窗口</string>
+    <string>切换到日志标签页</string>
    </property>
   </action>
   <action name="action_del_var">
@@ -395,12 +461,15 @@
     <string>删除选中变量</string>
    </property>
    <property name="toolTip">
-    <string>删除选中的变量</string>
+    <string>删除勾选了复选框的变量</string>
    </property>
   </action>
   <action name="action_config">
    <property name="text">
     <string>高级设置</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+,</string>
    </property>
    <property name="statusTip">
     <string>打开高级设置窗口</string>
@@ -412,6 +481,17 @@
    </property>
    <property name="toolTip">
     <string>删除所有变量</string>
+   </property>
+  </action>
+  <action name="action_pin_bottom">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>固定显示底部控制区</string>
+   </property>
+   <property name="statusTip">
+    <string>勾选后切换到绘图页时不自动隐藏底部控制区</string>
    </property>
   </action>
  </widget>

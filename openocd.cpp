@@ -35,7 +35,7 @@ void OpenOCD::stop()
         return;
     QProcess killProcess(0);//创建新进程，用taskkill强行结束ocd进程
     killProcess.setProgram("taskkill");
-    killProcess.setNativeArguments(QString("/F /PID %1").arg(process->pid()->dwProcessId));
+    killProcess.setNativeArguments(QString("/F /PID %1").arg(process->processId()));
     killProcess.start();
     killProcess.waitForFinished();
 }

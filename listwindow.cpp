@@ -2,14 +2,18 @@
 #include "ui_listwindow.h"
 
 ListWindow::ListWindow(QWidget *parent) :
-    QDialog(parent),
+    QWidget(parent),
     ui(new Ui::ListWindow)
 {
     ui->setupUi(this);
-    setWindowTitle("LinkScope - Selector");
 
     treeModel=new QStandardItemModel(ui->tree);
     ui->tree->setModel(treeModel);
+
+    //双击变量直接添加到列表
+    connect(ui->tree,&QTreeView::doubleClicked,this,&ListWindow::on_tree_doubleClicked);
+    //复选框状态变化时级联传播
+    connect(treeModel,&QStandardItemModel::itemChanged,this,&ListWindow::on_tree_itemChanged);
 
     gdb=new GDBProcess();//创建并启动GDB
     gdb->setTempSymbolFileName("tmp_list");//设定临时符号文件名
@@ -59,6 +63,12 @@ void ListWindow::parseVarChildren(VarNode &node)
 {
     static QString rawVarInfo="";//展开根节点时保存"info variables"结果，展开文件名时直接从中解析，提高效率
 
+    if(!gdb->isRunning())//GDB进程未运行，无法解析
+    {
+        QMessageBox::warning(nullptr,"错误","GDB进程未运行，无法解析变量列表。请检查gdb目录是否正确放置。");
+        return;
+    }
+
     if(node.parent==NULL)//传入的是根节点
     {
         rawVarInfo=gdb->runCmd("info variables\r\n");//使用info variables指令列出axf中所有变量
@@ -84,7 +94,7 @@ void ListWindow::parseVarChildren(VarNode &node)
     {
         QString regName="";
         for(int i=0;i<node.name.length();i++)//将文件名每个字符转换为16进制格式，用于正则匹配
-            regName+=QString("\\x%1").arg(node.name.at(i).unicode(),0,16);
+            regName+=QString("\\x%1").arg((int)node.name.at(i).unicode(),0,16);
 
         int startPos=0, endPos=0;
 
@@ -166,6 +176,8 @@ void ListWindow::updateTree()
 
     treeModel->clear();//清理树状图数据
     treeModel->appendRow(rootItem);//添加根节点item
+
+    ui->tree->expand(rootItem->index());//默认展开根节点，触发解析并显示文件列表
 }
 
 //树状图展开槽函数
@@ -175,7 +187,6 @@ void ListWindow::on_tree_expanded(const QModelIndex &index)
     VarNode &node=*(VarNode*)(item->data().toULongLong());//获取对应的节点
     if(!node.parsed)//若节点未解析过，则进行解析
     {
-        setWindowTitle("[加载中] LinkScope - Selector");
         parseVarChildren(node);//解析该节点的子节点，更新各子节点的可展开状态
         item->removeRows(0,item->rowCount());//先清空当前item下的所有子项
         for(int i=0;i<node.children.length();i++)//依次创建并添加各子节点的item
@@ -184,11 +195,12 @@ void ListWindow::on_tree_expanded(const QModelIndex &index)
             QStandardItem *childItem=new QStandardItem();//创建item
             childItem->setText(childNode.name);//设定item显示变量名
             childItem->setData((qlonglong)&childNode);//建立item到对应节点的寻址方式
+            childItem->setCheckable(true);//允许复选
+            childItem->setCheckState(item->checkState());//继承父节点的勾选状态
             if(childNode.expandable)//若该子节点可展开，则添加一个空item使其显示为可展开状态
                 childItem->appendRow(new QStandardItem());
             item->appendRow(childItem);//子节点item附加到当前被展开的item下
         }
-        setWindowTitle("LinkScope - Selector");
     }
 }
 
@@ -213,6 +225,18 @@ void ListWindow::on_btn_add2edit_clicked()
 //添加到列表按钮槽函数（逻辑与添加到编辑框相同，仅发送的信号不同）
 void ListWindow::on_btn_add2list_clicked()
 {
+    //优先批量添加已勾选的变量（多个变量时一次全部加入监视列表）
+    QStringList checkedVars;
+    for(int i=0;i<treeModel->rowCount();i++)
+        collectCheckedVars(treeModel->item(i),checkedVars);
+    if(!checkedVars.isEmpty())
+    {
+        foreach(const QString &name,checkedVars)
+            emit add2List(name);
+        return;
+    }
+
+    //未勾选任何变量时，退回原有逻辑：添加当前选中的单个变量
     QModelIndex index=ui->tree->currentIndex();
     if(index.row()==-1)
         return;
@@ -237,4 +261,165 @@ void ListWindow::on_cb_use_path_toggled(bool checked)
 void ListWindow::on_btn_refresh_clicked()
 {
     loadNewAxfFile(axfPath);
+}
+
+//过滤框内容变化，过滤变量树
+void ListWindow::on_txt_filter_textChanged(const QString &text)
+{
+    for(int r=0;r<treeModel->rowCount();r++)
+        applyFilter(treeModel->item(r),text);
+}
+
+//递归过滤：节点自身匹配或任一后代可见时保持可见，返回可见性
+bool ListWindow::applyFilter(QStandardItem *item,const QString &filter)
+{
+    if(!item)
+        return false;
+    bool selfMatch=filter.isEmpty()||item->text().contains(filter,Qt::CaseInsensitive);
+    bool childVisible=false;
+    for(int r=0;r<item->rowCount();r++)
+        if(applyFilter(item->child(r),filter))
+            childVisible=true;
+    bool visible=selfMatch||childVisible;
+    QModelIndex parentIndex=item->parent()?item->parent()->index():QModelIndex();
+    ui->tree->setRowHidden(item->row(),parentIndex,!visible);
+    return visible;
+}
+
+//双击变量直接添加到列表
+void ListWindow::on_tree_doubleClicked(const QModelIndex &index)
+{
+    if(index.row()==-1)
+        return;
+    QStandardItem *item=treeModel->itemFromIndex(index);
+    if(!item || !item->data().isValid())
+        return;
+    VarNode &node=*(VarNode*)(item->data().toULongLong());
+    if(node.parent && node.parent->parent)
+    {
+        QString varName=getVarFullName(node);
+        if(ui->cb_use_path->isChecked())
+            emit add2List("\'"+getVarFileName(node,ui->cb_full_path->isChecked())+"\'::"+varName);
+        else
+            emit add2List(varName);
+    }
+}
+
+//复选框状态变化槽函数：向下传播到子节点，向上更新父节点
+void ListWindow::on_tree_itemChanged(QStandardItem *item)
+{
+    if(m_blockCheckSignal || !item || !item->isCheckable())
+        return;
+
+    Qt::CheckState state=item->checkState();
+
+    m_blockCheckSignal=true;
+    propagateCheckDown(item,state);
+    m_blockCheckSignal=false;
+
+    QStandardItem *parent=item->parent();
+    if(parent && parent->isCheckable())
+        updateParentCheckState(parent);
+}
+
+//向下递归传播勾选状态
+void ListWindow::propagateCheckDown(QStandardItem *item,Qt::CheckState state)
+{
+    for(int i=0;i<item->rowCount();i++)
+    {
+        QStandardItem *child=item->child(i);
+        if(child && child->isCheckable() && child->checkState()!=state)
+        {
+            child->setCheckState(state);
+            propagateCheckDown(child,state);
+        }
+    }
+}
+
+//根据子节点勾选情况更新父节点状态（全选=Checked/全不选=Unchecked/部分=PartiallyChecked）
+void ListWindow::updateParentCheckState(QStandardItem *item)
+{
+    if(!item || !item->isCheckable())
+        return;
+
+    int checked=0,unchecked=0;
+    for(int i=0;i<item->rowCount();i++)
+    {
+        QStandardItem *child=item->child(i);
+        if(child && child->isCheckable())
+        {
+            if(child->checkState()==Qt::Checked)
+                checked++;
+            else
+                unchecked++;
+        }
+    }
+
+    Qt::CheckState newState;
+    if(unchecked==0)
+        newState=Qt::Checked;
+    else if(checked==0)
+        newState=Qt::Unchecked;
+    else
+        newState=Qt::PartiallyChecked;
+
+    if(item->checkState()!=newState)
+    {
+        m_blockCheckSignal=true;
+        item->setCheckState(newState);
+        m_blockCheckSignal=false;
+        QStandardItem *grandparent=item->parent();
+        if(grandparent && grandparent->isCheckable())
+            updateParentCheckState(grandparent);
+    }
+}
+
+//递归收集已勾选的变量名（跳过文件节点，已勾选的变量不再向下递归）
+void ListWindow::collectCheckedVars(QStandardItem *parent,QStringList &list)
+{
+    for(int i=0;i<parent->rowCount();i++)
+    {
+        QStandardItem *child=parent->child(i);
+        if(!child)
+            continue;
+
+        bool isVariable=false;
+        if(child->data().isValid())
+        {
+            VarNode &node=*(VarNode*)(child->data().toULongLong());
+            if(node.parent && node.parent->parent)//变量节点（非文件节点、非根节点）
+                isVariable=true;
+        }
+
+        if(child->isCheckable() && child->checkState()==Qt::Checked && isVariable)
+        {
+            VarNode &node=*(VarNode*)(child->data().toULongLong());
+            QString varName=getVarFullName(node);
+            if(ui->cb_use_path->isChecked())
+                list<<"\'"+getVarFileName(node,ui->cb_full_path->isChecked())+"\'::"+varName;
+            else
+                list<<varName;
+        }
+        else
+        {
+            collectCheckedVars(child,list);
+        }
+    }
+}
+
+//批量添加已勾选变量到监视列表
+void ListWindow::on_btn_add_checked_clicked()
+{
+    QStringList vars;
+    for(int i=0;i<treeModel->rowCount();i++)
+        collectCheckedVars(treeModel->item(i),vars);
+
+    if(vars.isEmpty())
+    {
+        QMessageBox::information(this,"提示","未勾选任何变量，请先在变量树中勾选要添加的变量。");
+        return;
+    }
+
+    foreach(const QString &name,vars)
+        emit add2List(name);
 }

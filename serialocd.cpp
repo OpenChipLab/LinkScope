@@ -152,10 +152,12 @@ QStringList SerialOCD::getSerialList()
 //启动串口连接，返回是否连接成功
 bool SerialOCD::startSerial(const SerialParam &param)
 {
+    commFailed=false;//重置通信失败标志
     waitReadMemTimer=new QTimer();//创建读内存超时定时器
     waitReadMemTimer->setSingleShot(true);//仅运行一次
-    waitReadMemTimer->setInterval(3000);//超时设定为3s
+    waitReadMemTimer->setInterval(500);//超时设定为0.5s，避免通信异常时长时间阻塞主线程
     connect(waitReadMemTimer,&QTimer::timeout,[=]{
+        commFailed=true;//标记通信失败，后续读内存命令立即返回失败，不再等待串口超时
         sendToClient("00000000");
         emit onErrorOccur("内存数据读取超时");
     });
@@ -235,6 +237,11 @@ void SerialOCD::parseSerial()
 //发送串口指令，请求下位机发送指定地址处指定长度的内存数据
 void SerialOCD::sendSerialReadMem(int addr, int len)
 {
+    if(commFailed)//通信已失败，立即返回失败，不再等待串口超时（避免多变量串行超时长时间阻塞）
+    {
+        sendToClient("00000000");
+        return;
+    }
     if(port->isOpen())
     {
         QByteArray arr;

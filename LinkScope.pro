@@ -1,11 +1,18 @@
 QT       += core gui
 QT       += network
 QT       += serialport
+QT       += core5compat
+QT       += printsupport
+
+# QCustomPlot 绘图库
+INCLUDEPATH += $$PWD/qcustomplot
 
 greaterThan(QT_MAJOR_VERSION, 4): QT += widgets
 
 CONFIG += c++11
-
+msvc {
+    QMAKE_CXXFLAGS += /utf-8
+}
 # The following define makes your compiler emit warnings if you use
 # any Qt feature that has been marked deprecated (the exact warnings
 # depend on your compiler). Please consult the documentation of the
@@ -29,7 +36,8 @@ SOURCES += \
     main.cpp \
     mainwindow.cpp \
     openocd.cpp \
-    serialocd.cpp
+    serialocd.cpp \
+    qcustomplot/qcustomplot.cpp
 
 HEADERS += \
     aboutwindow.h \
@@ -42,7 +50,8 @@ HEADERS += \
     mainwindow.h \
     openocd.h \
     serialocd.h \
-    vartype.h
+    vartype.h \
+    qcustomplot/qcustomplot.h
 
 FORMS += \
     aboutwindow.ui \
@@ -59,6 +68,17 @@ RC_ICONS = icon.ico
 qnx: target.path = /tmp/$${TARGET}/bin
 else: unix:!android: target.path = /opt/$${TARGET}/bin
 !isEmpty(target.path): INSTALLS += target
+
+# Auto-copy gdb and openocd directories to build output after linking
+# 统一 exe 输出目录，使其与 gdb/openocd 位于同一目录，构建完即可直接运行
+DESTDIR = $$OUT_PWD
+win32 {
+    QMAKE_POST_LINK += $$quote(xcopy /s /y /i /q \"$$system_path($$PWD/gdb)\" \"$$system_path($$DESTDIR/gdb)\"$$escape_expand(\\n\\t))
+    QMAKE_POST_LINK += $$quote(xcopy /s /y /i /q \"$$system_path($$PWD/openocd)\" \"$$system_path($$DESTDIR/openocd)\"$$escape_expand(\\n\\t))
+} else {
+    QMAKE_POST_LINK += $$quote(cp -r $$PWD/gdb $$DESTDIR/$$escape_expand(\\n\\t))
+    QMAKE_POST_LINK += $$quote(cp -r $$PWD/openocd $$DESTDIR/$$escape_expand(\\n\\t))
+}
 
 RESOURCES += \
     res.qrc

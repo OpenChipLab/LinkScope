@@ -13,12 +13,22 @@ GDBProcess::~GDBProcess()
 //运行一条GDB命令并获取输出字符串
 QString GDBProcess::runCmd(const QString &cmd)
 {
+    if(process->state()!=QProcess::Running)//GDB进程未运行，直接返回空
+        return "";
     process->readAllStandardOutput();
     process->write(cmd.toStdString().c_str());
     QString res="";
+    QElapsedTimer elapsed;
+    elapsed.start();
+    const int timeoutMs=5000;//超时时间5秒
     do{
-        process->waitForReadyRead(1);
-        res+=process->readAllStandardOutput();
+        if(process->state()!=QProcess::Running)
+            return res;//GDB进程已退出，直接返回已收到的数据
+        bool ready=process->waitForReadyRead(100);
+        if(ready)
+            res+=process->readAllStandardOutput();
+        if(elapsed.elapsed()>timeoutMs)
+            return res;//超时退出，返回已收到的数据
     }while(!res.endsWith("(gdb) "));
     return res;
 }
@@ -26,10 +36,47 @@ QString GDBProcess::runCmd(const QString &cmd)
 //启动GDB进程
 void GDBProcess::start()
 {
-    process->setProgram(QCoreApplication::applicationDirPath()+"/gdb/gdb.exe");//设置程序路径
-    process->setWorkingDirectory(QCoreApplication::applicationDirPath()+"/gdb");//设置工作路径
+    //优先使用程序目录下的gdb，若不存在则回退到系统PATH中的gdb
+    gdbDir=QCoreApplication::applicationDirPath()+"/gdb";
+    QString gdbPath=gdbDir+"/gdb.exe";
+    if(!QFile::exists(gdbPath))//程序目录下未找到gdb，尝试从系统PATH中查找
+    {
+        QProcess whichProcess;
+        whichProcess.start("where",QStringList()<<"gdb");
+        if(whichProcess.waitForFinished(3000))
+        {
+            QString foundPath=QString(whichProcess.readAllStandardOutput()).split('\r').first().split('\n').first().trimmed();
+            if(!foundPath.isEmpty()&&QFile::exists(foundPath))
+            {
+                gdbPath=foundPath;
+                gdbDir=QFileInfo(foundPath).absolutePath();
+                qDebug()<<"LinkScope: Using system GDB:"<<gdbPath;
+            }
+        }
+    }
+    process->setProgram(gdbPath);//设置程序路径
+    process->setWorkingDirectory(gdbDir);//设置工作路径
     process->setNativeArguments("-q");//设置gdb在安静模式下打开
-    process->start();//QProcess::Unbuffered|QProcess::ReadWrite);
+    process->start();
+    if(!process->waitForStarted(3000))//等待3秒确认GDB启动成功
+    {
+        qDebug()<<"LinkScope: GDB process failed to start:"<<process->errorString();
+        return;
+    }
+    //等待并消费gdb启动后输出的首个"(gdb) "提示符。waitForStarted仅确认进程已拉起，
+    //此时首个提示符可能尚未输出；若不消费，runCmd开头的readAllStandardOutput()丢弃不到它，
+    //会导致首条命令把启动提示符当作自己的返回，后续每条命令的输出整体错位一条。
+    {
+        QElapsedTimer t;
+        t.start();
+        QString init;
+        do{
+            if(process->waitForReadyRead(100))
+                init+=process->readAllStandardOutput();
+            if(t.elapsed()>3000)
+                break;
+        }while(!init.endsWith("(gdb) "));
+    }
     runCmd("set confirm off\r\n");//设置不要手动确认
     runCmd("set print pretty on\r\n");//设置结构体规范打印
 }
@@ -54,6 +101,12 @@ void GDBProcess::disconnectFromRemote()
     runCmd("disconnect\r\n");
 }
 
+//检查GDB进程是否正在运行
+bool GDBProcess::isRunning()
+{
+    return process->state()==QProcess::Running;
+}
+
 //设定临时符号文件名，文件位于GDB程序目录下
 void GDBProcess::setTempSymbolFileName(const QString &name)
 {
@@ -63,8 +116,10 @@ void GDBProcess::setTempSymbolFileName(const QString &name)
 //加载符号文件，将指定文件复制到临时文件中，并加载到GDB中
 void GDBProcess::loadSymbolFile(const QString &path)
 {
+    if(path.isEmpty())//路径为空时不执行
+        return;
     unloadSymbolFile();//确保卸载当前的临时文件
-    QString tempPath=QCoreApplication::applicationDirPath()+"/gdb/"+tempSymbolFileName;//拼接临时文件路径
+    QString tempPath=gdbDir+"/"+tempSymbolFileName;//拼接临时文件路径
     QFile::copy(path,tempPath);//将所选符号文件复制为临时文件
     runCmd("symbol-file "+tempSymbolFileName+"\r\n");//设置符号文件
 }
@@ -73,7 +128,9 @@ void GDBProcess::loadSymbolFile(const QString &path)
 void GDBProcess::unloadSymbolFile()
 {
     runCmd("symbol-file\r\n");//取消符号文件，解除文件占用
-    QString tempPath=QCoreApplication::applicationDirPath()+"/gdb/"+tempSymbolFileName;//拼接临时文件路径
+    if(tempSymbolFileName.isEmpty())//临时文件名为空时不执行删除
+        return;
+    QString tempPath=gdbDir+"/"+tempSymbolFileName;//拼接临时文件路径
     QFile::remove(tempPath);//删除复制过来的临时文件
 }
 
@@ -90,7 +147,7 @@ QString GDBProcess::captureValueFromDisplay(const QString &rawDisplay, const QSt
 {
     QString regName="";
     for(int i=0;i<name.length();i++)//将变量名每个转换为16进制格式，用于正则匹配
-        regName+=QString("\\x%1").arg(name.at(i).unicode(),0,16);
+        regName+=QString("\\x%1").arg((int)name.at(i).unicode(),0,16);
 
     QRegExp rx(QString("\\d+:\\s%1\\s=\\s(.*)\\r\\n[\\d\\(]").arg(regName));//正则匹配模板，匹配选中的变量名并截取出变量值
     rx.setMinimal(true);//使用非贪心模式
@@ -177,7 +234,7 @@ QStringList GDBProcess::getVarListFromRawOutput(const QString &rawVarList)
         if(name.contains('*'))//手动剔除'*'
             name.remove('*');
         if(name.contains('['))//手动剔除数组长度部分
-            name.remove(QRegExp("\\[\\d+\\]"));
+            name.remove(QRegularExpression("\\[\\d+\\]"));
         if(name!="const")//排除解析出来是保留字的情况
             list.append(name);
         pos+=rootRx.matchedLength();

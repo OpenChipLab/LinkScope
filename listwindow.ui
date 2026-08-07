@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <ui version="4.0">
  <class>ListWindow</class>
- <widget class="QDialog" name="ListWindow">
+ <widget class="QWidget" name="ListWindow">
   <property name="geometry">
    <rect>
     <x>0</x>
@@ -10,10 +10,20 @@
     <height>680</height>
    </rect>
   </property>
-  <property name="windowTitle">
-   <string>Dialog</string>
-  </property>
   <layout class="QVBoxLayout" name="verticalLayout">
+   <item>
+    <widget class="QLineEdit" name="txt_filter">
+     <property name="toolTip">
+      <string>输入关键字过滤变量名（不区分大小写）</string>
+     </property>
+     <property name="placeholderText">
+      <string>过滤变量名...</string>
+     </property>
+     <property name="clearButtonEnabled">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
    <item>
     <widget class="QTreeView" name="tree">
      <property name="editTriggers">
@@ -48,10 +58,10 @@
         </sizepolicy>
        </property>
        <property name="toolTip">
-        <string>将选中的变量直接添加到主窗口的查看列表</string>
+        <string>添加已勾选的变量到监视列表；未勾选时添加当前选中的变量（双击变量也可添加）</string>
        </property>
        <property name="text">
-        <string>直接添加到列表</string>
+        <string>添加到监视列表</string>
        </property>
       </widget>
      </item>
@@ -64,10 +74,10 @@
         </sizepolicy>
        </property>
        <property name="toolTip">
-        <string>将选中的变量添加到主窗口查看列表底部的编辑框</string>
+        <string>将选中的变量名填入监视列表底部的编辑行，便于二次修改后再添加</string>
        </property>
        <property name="text">
-        <string>添加到编辑框</string>
+        <string>填入编辑行</string>
        </property>
       </widget>
      </item>
@@ -93,14 +103,23 @@
         </sizepolicy>
        </property>
        <property name="toolTip">
-        <string>重新加载符号文件</string>
+        <string>重新加载符号文件并重建变量树</string>
        </property>
        <property name="text">
-        <string>刷
-新</string>
+        <string>刷新</string>
        </property>
        <property name="flat">
         <bool>false</bool>
+       </property>
+      </widget>
+     </item>
+     <item row="2" column="0" colspan="3">
+      <widget class="QPushButton" name="btn_add_checked">
+       <property name="toolTip">
+        <string>将所有勾选了复选框的变量批量添加到监视列表</string>
+       </property>
+       <property name="text">
+        <string>添加已勾选变量</string>
        </property>
       </widget>
      </item>

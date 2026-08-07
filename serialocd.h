@@ -51,6 +51,7 @@ private:
     SerialParam serialParam;
     int listenPort;
     QByteArray serialBuf;
+    bool commFailed=false;//通信失败标志：首次读超时后置true，后续读内存立即返回失败
     QTimer *waitReadMemTimer;
     void run();
     bool startServer(int port);

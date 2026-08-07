@@ -2,11 +2,10 @@
 #include "ui_logwindow.h"
 
 LogWindow::LogWindow(QWidget *parent) :
-    QDialog(parent),
+    QWidget(parent),
     ui(new Ui::LogWindow)
 {
     ui->setupUi(this);
-    setWindowTitle("LinkScope - Log");
 
     tableModel=new QStandardItemModel(this);//创建表格数据
     ui->tb_log->setModel(tableModel);//绑定表格数据
