@@ -28,6 +28,8 @@
 	</p>
 </div>
 
+> **本仓库说明**：本项目是 [LinkScope](https://github.com/Skythinker616/LinkScope) 原版的一个 fork。在保留原有全部功能（变量示波、在线改值、数据导出、日志输出）的基础上，主要改进了**使用界面与操作逻辑**，并重写了**波形绘制界面**，使其更贴合日常调试习惯。详细使用介绍见作者 CSDN 博客：[LinkScope 使用笔记](https://blog.csdn.net/qq_43010294/article/details/163637840)。
+
 ---
 
 ## 项目简介

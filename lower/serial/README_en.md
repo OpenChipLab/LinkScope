@@ -2,6 +2,17 @@
 
 **[简体中文](README.md) | English**
 
+> This program is the **serial (invasive) mode** target-side variable-sampling component of [LinkScope](https://github.com/Skythinker616/LinkScope). This repository is a fork of the original project, mainly improving the UI/operation flow and rewriting the waveform view. The companion logging component is documented in [Log Porting Instructions](../log/README.md).
+
+## Table of Contents
+
+- [Related Files](#related-files)
+- [Configuration Options](#configuration-options)
+- [Function Interfaces](#function-interfaces)
+- [Porting Instructions](#porting-instructions)
+- [Troubleshooting](#troubleshooting)
+- [Porting Examples](#porting-examples)
+
 ---
 
 ## Related Files

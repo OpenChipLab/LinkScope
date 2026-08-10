@@ -28,6 +28,8 @@
 	</p>
 </div>
 
+> **About this repository**: This project is a fork of the original [LinkScope](https://github.com/Skythinker616/LinkScope). While keeping all original features (variable oscilloscope, online value editing, data export, log output), it mainly improves the **UI and operation flow**, and rewrites the **waveform plotting view** to better fit daily debugging habits. For an introduction, see the author's CSDN blog: [LinkScope Usage Notes](https://blog.csdn.net/qq_43010294/article/details/163637840).
+
 ---
 
 ## Project Overview
