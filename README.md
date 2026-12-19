@@ -1,122 +1,46 @@
-**简体中文 | [English](README_en.md)**
+**简体中文** | [English](README_en.md)
 
-<div align=center>
-	<img src="imgs/icon.svg" height="100px"/>
-	<h1>LinkScope</h1>
-</div>
+# LinkScope：把 MCU 变量画成实时曲线
 
-<div align=center>
-	<font size=3>
-		<b>非侵入式硬件调试工具</b><br>
-		<b>变量示波 · 在线改值 · 数据导出 · 日志输出</b>
-	</font>
-</div>
+用调试器读取正在运行的 MCU 变量，观察滤波前后的 ADC 值、控制量或状态变化。调试器模式不需要加入串口打印，也不占用目标板 UART。对可写变量，可在线调整参数并观察响应。
 
-<br>
+**[下载 Windows 版](https://github.com/OpenChipLab/LinkScope/releases/tag/v1.1.0)** · **[STM32 + ST-Link 快速入门](#stm32--st-link-快速入门)** · **[反馈问题](https://github.com/OpenChipLab/LinkScope/issues)**
 
-<div align=center>
-	<p>
-		<a href="https://gitee.com/skythinker/link-scope">
-			<img src="https://gitee.com/skythinker/link-scope/badge/star.svg"/>
-			<img src="https://gitee.com/skythinker/link-scope/badge/fork.svg"/>
-		</a>
-		<a href="https://github.com/Skythinker616/LinkScope">
-			<img src="https://img.shields.io/github/stars/skythinker616/LinkScope?logo=github&style=flat"/>
-			<img src="https://img.shields.io/github/forks/skythinker616/LinkScope?logo=github&style=flat"/>
-		</a>
-		<img src="https://img.shields.io/badge/License-GPL3.0-red"/>
-	</p>
-</div>
+![LinkScope 波形窗口操作演示](imgs/oper-sample.gif)
 
-> **本仓库说明**：本项目是 [LinkScope](https://github.com/Skythinker616/LinkScope) 原版的一个 fork。在保留原有全部功能（变量示波、在线改值、数据导出、日志输出）的基础上，主要改进了**使用界面与操作逻辑**，并重写了**波形绘制界面**，使其更贴合日常调试习惯。详细使用介绍见作者 CSDN 博客：[LinkScope 使用笔记](https://blog.csdn.net/qq_43010294/article/details/163637840)。
+上图为现有界面操作演示，不是 v1.1.0 的 STM32 实机测试。
 
----
+## STM32 + ST-Link 快速入门
 
-## 项目简介
+1. **接线并准备固件。** 用 ST-Link 按板卡说明连接 SWDIO、SWCLK 和 GND，并给目标板供电。用惯用的烧录工具写入固件，保留与板上固件完全对应的 ELF 或 AXF。LinkScope 本身不负责烧录。
+2. **连接目标。** 解压 Windows 发布包并运行 `LinkScope.exe`。选择调试器模式和实际探头；STM32F1 先选 `stlink.cfg` 与 `stm32f1x.cfg`。加载符号文件，连接目标。
+3. **看见第一条曲线。** 先选一个确实在变化的全局标量，例如 ADC 原始值，确认读数变化再加入其他变量。要试在线调参，请先用测试板、确认参数范围，改值后检查读回值及实际响应。
 
-本程序可直接驱动硬件调试器与单片机连接，并通过解析编译后的符号文件得到变量表，实现对目标芯片的非侵入式调试（无需修改芯片程序）。
+v1.1.0 Windows 包已核对包含 ST-Link 与 STM32F1 的 OpenOCD 配置；这不代表所有板卡、探头固件或驱动组合均已实测。
 
-程序使用QT编写，基于OpenOCD广泛支持多种调试器和芯片。
+## 能做什么
 
-此外，也支持通过串口连接任意带有串口的芯片（需移植下位机程序）。
+- **实时观察：** 同时绘制数值变量，放大局部并比较变化趋势。
+- **在线调参：** 在测试环境中调整目标程序实际使用的可写变量，例如滤波系数。
+- **导出与记录：** 将采样结果导出为 CSV；使用日志或串口模式需配合相应的目标端代码。
 
-**主要功能**
+## OpenChipLab 版本与使用边界
 
-* 实时查看和修改变量值
+此版本基于 [Skythinker616 的 LinkScope](https://github.com/Skythinker616/LinkScope)，重写波形窗口并调整界面操作。滚轮缩放、左键拖动和悬停读值；关闭实时跟随后可适配全图。需要精确采样值时以 CSV 为准。
 
-* 实时绘制变量值波形
+这是软件变量的轮询采样，不是示波器或逻辑分析仪。原项目报告在单变量、关闭日志等条件下，调试器模式约 100 Hz、串口模式约 80 Hz；实际刷新率随目标、探头、变量数和日志负载变化。不同探头和目标组合请以实际验证为准。
 
-* 导出采样数据
+## 更多工具
 
-* 格式化日志输出
+- [CH347 JTAG Scanner](https://github.com/OpenChipLab/CH347_JTAG_Scanner)：识别 JTAG 链和器件 IDCODE。
+- [CH32H417-sigrok-cli](https://github.com/OpenChipLab/CH32H417-sigrok-cli)：采集数字信号并解码总线协议。
+- [浏览 OpenChipLab 工具箱](https://github.com/OpenChipLab) · [LinkScope 使用笔记](https://blog.csdn.net/qq_43010294/article/details/163637840)
 
-**连接方式**
+## 致谢与许可证
 
-软件支持以下两种方式与目标芯片连接：
+感谢 [原始 LinkScope 项目](https://github.com/Skythinker616/LinkScope)及其贡献者。见 [GPL-3.0 许可证](LICENSE)。
 
-* 通过调试器连接：
-
-	* 非侵入式连接，无需修改目标芯片程序
-
-	* 理论上支持OpenOCD所支持的各种调试器及硬件芯片，如STLink、JLink、CMSIS-DAP等以及STM32全系列等
-
-		> 附OpenOCD官方文档： [支持的调试器](https://openocd.org/doc/html/Debug-Adapter-Hardware.html)、[支持的芯片](https://openocd.org/doc/html/CPU-Configuration.html#Target-CPU-Types)
-
-	* 对于需要专用OpenOCD驱动的芯片（如ESP32C3等），允许在外部手动开启OpenOCD进程后进行连接
-
-	* 最高采样速度约100Hz
-
-* 通过串口连接：
-
-	* 侵入式连接，需将一段下位机程序移植至目标芯片中
-
-	* 支持任意带有串口的芯片
-
-	* 最高采样速度约80Hz
-
-![运行演示](imgs/run-demo.png)
-
----
-
-## 使用方法
-
-1. 若使用串口连接，或需使用日志功能，请参考[串口移植说明](lower/serial/README.md)和[日志移植说明](lower/log/README.md)将对应下位机程序移植到目标芯片中
-
-2. 下载最新发行版，解压后双击`LinkScope.exe`运行程序
-
-3. 点击设置编译好的符号文件（如AXF或ELF文件），然后设置要查看的变量
-
-	* 添加变量：
-
-		* 在变量选择窗口添加
-
-		* 或在主窗口表格最后一行的变量名处手动填写
-
-	* 删除变量：
-
-		* 在变量名上单击右键
-
-		* 或单击选中变量名后按Del键
-
-	> 注：添加的变量名可以是任何合法的C语言表达式，可参考[进阶使用说明](#进阶使用说明)；结构体等复合类型只能查看，不能修改和绘图
-
-4. 选择连接模式，连接芯片，连接成功后程序开始采样
-
-	* 调试器模式下，在下拉框中选择调试器和芯片类型，点击连接目标；或勾选“外部进程”后直接连接到正在运行的OpenOCD进程
-
-	* 串口模式下，点击“刷新串口”加载串口列表，选中所连接的串口，点击连接目标
-
-5. 编辑`修改变量`列可以修改变量值，双击`图线颜色`列可以选择绘图颜色
-
-6. 单击`变量名`列选中对应的变量，绘图窗口会加粗绘制波形，左下角会显示当前值和查看值（拖动鼠标进行查看）
-
-7. 绘图界面中滚轮配合`Ctrl`、`Shift`、`Alt`可以实现画面的缩放和移动
-
-![操作演示](imgs/oper-sample.gif)
-
-![日志输出](imgs/log-sample.gif)
-
----
+## 详细操作与开发说明
 
 ## 主要菜单项说明
 
@@ -204,7 +128,7 @@
 
 * 虽然理论上支持内置OpenOCD所支持的所有设备，但受各种因素影响，实际使用时仍可能在部分设备上无法工作
 
-* 目前已测试过的设备如下：
+* 原项目文档记录的设备（不作为本发布包重新实测结果）：
 
 	* 调试器：STLINK-V2、CMSIS-DAP
 
@@ -220,7 +144,7 @@
 
 * IDE：Qt Creator
 
-* QT版本：5.9.9
+* 当前 Windows 构建流程以 [build.bat](build.bat) 为准
 
 **运行过程简介**
 

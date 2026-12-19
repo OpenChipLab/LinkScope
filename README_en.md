@@ -1,122 +1,46 @@
-**[简体中文](README.md) | English**
+[简体中文](README.md) | **English**
 
-<div align=center>
-	<img src="imgs/icon.svg" height="100px"/>
-	<h1>LinkScope</h1>
-</div>
+# LinkScope: turn MCU variables into live plots
 
-<div align=center>
-	<font size=3>
-		<b>Non-intrusive Hardware Debugging Tool</b><br>
-		<b>Variable Oscilloscope · Online Value Modification · Data Export · Log Output</b>
-	</font>
-</div>
+Read variables through a debug probe to inspect ADC readings, control signals, or firmware state over time. Debugger mode needs no UART logging and leaves the target UART free. Writable variables can be adjusted while testing to observe how the firmware responds.
 
-<br>
+**[Download for Windows](https://github.com/OpenChipLab/LinkScope/releases/tag/v1.1.0)** · **[STM32 + ST-Link Quick Start](#stm32--st-link-quick-start)** · **[Report an issue](https://github.com/OpenChipLab/LinkScope/issues)**
 
-<div align=center>
-	<p>
-		<a href="https://gitee.com/skythinker/link-scope">
-			<img src="https://gitee.com/skythinker/link-scope/badge/star.svg"/>
-			<img src="https://gitee.com/skythinker/link-scope/badge/fork.svg"/>
-		</a>
-		<a href="https://github.com/Skythinker616/LinkScope">
-			<img src="https://img.shields.io/github/stars/skythinker616/LinkScope?logo=github&style=flat"/>
-			<img src="https://img.shields.io/github/forks/skythinker616/LinkScope?logo=github&style=flat"/>
-		</a>
-		<img src="https://img.shields.io/badge/License-GPL3.0-red"/>
-	</p>
-</div>
+![LinkScope waveform window demo](imgs/oper-sample.gif)
 
-> **About this repository**: This project is a fork of the original [LinkScope](https://github.com/Skythinker616/LinkScope). While keeping all original features (variable oscilloscope, online value editing, data export, log output), it mainly improves the **UI and operation flow**, and rewrites the **waveform plotting view** to better fit daily debugging habits. For an introduction, see the author's CSDN blog: [LinkScope Usage Notes](https://blog.csdn.net/qq_43010294/article/details/163637840).
+The GIF shows existing plot controls. It does not represent a new v1.1.0 STM32 hardware test.
 
----
+## STM32 + ST-Link Quick Start
 
-## Project Overview
+1. **Wire and flash the board.** Connect SWDIO, SWCLK and GND as specified by your hardware and power the target. Flash it with your usual programmer. Keep the ELF or AXF with symbols from that exact build. LinkScope does not flash firmware.
+2. **Connect in LinkScope.** Extract the Windows release and run `LinkScope.exe`. Select debugger mode and your actual probe. For STM32F1, start with `stlink.cfg` and `stm32f1x.cfg`. Load the symbol file and connect.
+3. **Plot a changing variable.** Start with one scalar global, such as a raw ADC reading. Once it changes on screen, add others. To try live tuning, use a test board and a safe parameter range, then verify both the readback and the observed response.
 
-This application directly interfaces hardware debuggers with microcontrollers, parses compiled symbol files to obtain a variable table, and enables non-intrusive debugging of target chips (no need to modify the chip’s firmware).
+The Windows v1.1.0 archive contains the OpenOCD configuration files for ST-Link and STM32F1. This is a package check, not a hardware validation of every board, probe firmware or driver combination.
 
-The program is developed with Qt, and utilizes OpenOCD to support a wide range of debuggers and MCUs.
+## What it does
 
-Additionally, serial port connection is supported for any chip with a UART—simply port a provided firmware stub.
+- **Plot variables live:** inspect changes over time and compare multiple signals.
+- **Tune parameters:** write supported variables on a test device and observe their effect.
+- **Export and log:** save samples as CSV. Serial connection and logging require the corresponding target-side code.
 
-**Main Features**
+## The OpenChipLab fork and its limits
 
-* Real-time variable read and modification
+This fork of [Skythinker616's LinkScope](https://github.com/Skythinker616/LinkScope) reworks the plot window and controls. Scroll to zoom, drag with the left button to pan, and hover to inspect values. Turn off live follow before fitting all data. Use CSV for exact sample values.
 
-* Real-time waveform plotting for variable values
+LinkScope polls software variables; it is not an oscilloscope or logic analyzer. The original project reports roughly 100 Hz in debugger mode and 80 Hz in serial mode under light, single-variable test conditions with logging off. Real rates and compatibility depend on the target, probe and workload.
 
-* Data export
+## More from OpenChipLab
 
-* Formatted log output
+- [CH347 JTAG Scanner](https://github.com/OpenChipLab/CH347_JTAG_Scanner): inspect a JTAG chain and read device IDCODEs.
+- [CH32H417-sigrok-cli](https://github.com/OpenChipLab/CH32H417-sigrok-cli): capture digital signals and decode bus traffic.
+- [Explore OpenChipLab](https://github.com/OpenChipLab) · [LinkScope usage notes (Chinese)](https://blog.csdn.net/qq_43010294/article/details/163637840)
 
-**Connection Methods**
+## Credits and license
 
-The software provides two ways to connect to the target chip:
+Based on [the original LinkScope project](https://github.com/Skythinker616/LinkScope). Thanks to the upstream contributors. See the [GPL-3.0 license](LICENSE).
 
-* Via debugger:
-
-	* Non-intrusive: no changes required to the target’s firmware
-
-	* In principle, supports all debuggers and MCUs compatible with OpenOCD, such as STLink, JLink, CMSIS-DAP, STM32 series, etc.
-
-		> See official OpenOCD docs: [Supported Debug Adapters](https://openocd.org/doc/html/Debug-Adapter-Hardware.html), [Supported CPUs](https://openocd.org/doc/html/CPU-Configuration.html#Target-CPU-Types)
-
-	* For chips that require dedicated OpenOCD drivers (e.g. ESP32C3), external OpenOCD processes can be started manually and connected to afterward
-
-	* Maximum sampling rate: ~100Hz
-
-* Via serial port:
-
-	* Intrusive: requires porting a firmware stub to the target chip
-
-	* Supports any chip with a UART
-
-	* Maximum sampling rate: ~80Hz
-
-![Demo Running](imgs/run-demo.png)
-
----
-
-## Getting Started
-
-1. If using a serial connection, or if you need logging, please refer to the [Serial Port Porting Instructions](lower/serial/README.md) and [Log Porting Instructions](lower/log/README.md) to port the corresponding firmware to your target device.
-
-2. Download the latest release, extract it, and double-click `LinkScope.exe` to run.
-
-3. Set your compiled symbol file (such as AXF or ELF), then specify variables to view.
-
-	* Add variables:
-
-		* Via the variable selection window
-
-		* Or enter them manually in the last row of the main table, under the variable name column
-
-	* Remove variables:
-
-		* Right-click the variable name
-
-		* Or select it and press Del
-
-	> Note: The variable name can be any legal C expression supported by GDB. See [Advanced Usage](#advanced-usage). Compound types like structs can be viewed only, not edited or plotted.
-
-4. Select a connection mode and connect; once connected, sampling begins.
-
-	* In debugger mode, select your debugger and target chip from the dropdown, then click Connect. Or check “External Process” to link to an already running OpenOCD process.
-
-	* In serial mode, click “Refresh Serial Ports” to list available ports, select the correct one, and click Connect.
-
-5. Edit the `Modify Variable` column to change variable values. Double-click the `Plot Color` column to select a plot color.
-
-6. Click on a `Variable Name` cell to highlight its plotted waveform; its current and selected values (mouse hover) are displayed in the lower left.
-
-7. In the plot window, use the mouse wheel with `Ctrl`, `Shift`, or `Alt` for zooming and panning.
-
-![Operation Demo](imgs/oper-sample.gif)
-
-![Log Output](imgs/log-sample.gif)
-
----
+## Detailed usage and developer notes
 
 ## Main Menu Items
 
@@ -204,7 +128,7 @@ The software provides two ways to connect to the target chip:
 
 * While all OpenOCD-supported devices are theoretically compatible, real-world issues may prevent correct operation on some platforms.
 
-* Verified/tested devices so far include:
+* Devices listed in upstream documentation (not newly verified for this release):
 
 	* Debuggers: STLINK-V2, CMSIS-DAP
 
@@ -220,7 +144,7 @@ The software provides two ways to connect to the target chip:
 
 * IDE: Qt Creator
 
-* Qt Version: 5.9.9
+* See [build.bat](build.bat) for the current Windows build settings
 
 **Runtime Architecture**
 
