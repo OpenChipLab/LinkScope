@@ -6,9 +6,9 @@
 
 **[下载 Windows 版](https://github.com/OpenChipLab/LinkScope/releases/tag/v1.1.0)** · **[CH347 快速入门](#ch347-快速入门)** · [STM32 + ST-Link 示例](#stm32--st-link-快速入门) · **[反馈问题](https://github.com/OpenChipLab/LinkScope/issues)**
 
-![LinkScope 波形窗口操作演示](imgs/oper-sample.gif)
+![LinkScope 波形窗口，多条变量曲线](linkscope-plot-preview.png)
 
-上图为现有界面操作演示，不是 v1.1.0 的 STM32 实机测试。
+[查看完整操作动图](imgs/oper-sample.gif) · 截图取自原有的界面演示，不作为 CH347 或 STM32 实测结果。
 
 ## CH347 快速入门
 

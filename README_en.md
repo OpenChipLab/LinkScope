@@ -6,9 +6,9 @@ Read variables through a WCH CH347 or another supported debug probe to inspect A
 
 **[Download for Windows](https://github.com/OpenChipLab/LinkScope/releases/tag/v1.1.0)** · **[CH347 Quick Start](#ch347-quick-start)** · [STM32 + ST-Link Example](#stm32--st-link-quick-start) · **[Report an issue](https://github.com/OpenChipLab/LinkScope/issues)**
 
-![LinkScope waveform window demo](imgs/oper-sample.gif)
+![LinkScope plot window showing several variable traces](linkscope-plot-preview.png)
 
-The GIF shows existing plot controls. It does not represent a new v1.1.0 STM32 hardware test.
+[Watch the full demo](imgs/oper-sample.gif) · This screenshot is from the existing UI demo, not a CH347 or STM32 hardware test.
 
 ## CH347 Quick Start
 
