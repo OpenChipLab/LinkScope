@@ -2,15 +2,25 @@
 
 # LinkScope: turn MCU variables into live plots
 
-Read variables through a debug probe to inspect ADC readings, control signals, or firmware state over time. Debugger mode needs no UART logging and leaves the target UART free. Writable variables can be adjusted while testing to observe how the firmware responds.
+Read variables through a WCH CH347 or another supported debug probe to inspect ADC readings, control signals, or firmware state over time. Debugger mode needs no UART logging and leaves the target UART free. Writable variables can be adjusted while testing to observe how the firmware responds.
 
-**[Download for Windows](https://github.com/OpenChipLab/LinkScope/releases/tag/v1.1.0)** · **[STM32 + ST-Link Quick Start](#stm32--st-link-quick-start)** · **[Report an issue](https://github.com/OpenChipLab/LinkScope/issues)**
+**[Download for Windows](https://github.com/OpenChipLab/LinkScope/releases/tag/v1.1.0)** · **[CH347 Quick Start](#ch347-quick-start)** · [STM32 + ST-Link Example](#stm32--st-link-quick-start) · **[Report an issue](https://github.com/OpenChipLab/LinkScope/issues)**
 
 ![LinkScope waveform window demo](imgs/oper-sample.gif)
 
 The GIF shows existing plot controls. It does not represent a new v1.1.0 STM32 hardware test.
 
+## CH347 Quick Start
+
+Use a [WCH CH347](https://www.wch-ic.com/products/CH347.html) probe to connect LinkScope to a target MCU, plot firmware variables, and tune parameters without adding UART logging.
+
+1. **Wire the probe.** Set the CH347 module to JTAG mode. Follow the module and target board pinouts to connect TCK, TMS, TDI, TDO, and GND. Check the logic levels and power the target.
+2. **Select the configurations.** Extract the Windows release and run `LinkScope.exe`. In debugger mode, select `ch347.cfg` as the probe and choose the configuration for your target MCU. The bundled `ch347.cfg` selects **JTAG**, not SWD.
+3. **Plot and tune.** Load the ELF or AXF from the exact firmware build on the board, connect, and plot one changing global variable. When testing a live write, verify the value readback and waveform response on a test board. Flash the firmware separately; LinkScope does not flash it.
+
 ## STM32 + ST-Link Quick Start
+
+If you already have an STM32 board and an ST-Link, use this example to try the same plotting workflow.
 
 1. **Wire and flash the board.** Connect SWDIO, SWCLK and GND as specified by your hardware and power the target. Flash it with your usual programmer. Keep the ELF or AXF with symbols from that exact build. LinkScope does not flash firmware.
 2. **Connect in LinkScope.** Extract the Windows release and run `LinkScope.exe`. Select debugger mode and your actual probe. For STM32F1, start with `stlink.cfg` and `stm32f1x.cfg`. Load the symbol file and connect.

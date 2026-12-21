@@ -2,15 +2,25 @@
 
 # LinkScope：把 MCU 变量画成实时曲线
 
-用调试器读取正在运行的 MCU 变量，观察滤波前后的 ADC 值、控制量或状态变化。调试器模式不需要加入串口打印，也不占用目标板 UART。对可写变量，可在线调整参数并观察响应。
+用 WCH（沁恒）CH347 等调试器读取正在运行的 MCU 变量，观察滤波前后的 ADC 值、控制量或状态变化。调试器模式不需要加入串口打印，也不占用目标板 UART。对可写变量，可在线调整参数并观察响应。
 
-**[下载 Windows 版](https://github.com/OpenChipLab/LinkScope/releases/tag/v1.1.0)** · **[STM32 + ST-Link 快速入门](#stm32--st-link-快速入门)** · **[反馈问题](https://github.com/OpenChipLab/LinkScope/issues)**
+**[下载 Windows 版](https://github.com/OpenChipLab/LinkScope/releases/tag/v1.1.0)** · **[CH347 快速入门](#ch347-快速入门)** · [STM32 + ST-Link 示例](#stm32--st-link-快速入门) · **[反馈问题](https://github.com/OpenChipLab/LinkScope/issues)**
 
 ![LinkScope 波形窗口操作演示](imgs/oper-sample.gif)
 
 上图为现有界面操作演示，不是 v1.1.0 的 STM32 实机测试。
 
+## CH347 快速入门
+
+使用 [WCH（沁恒）CH347](https://www.wch.cn/products/CH347.html) 连接目标 MCU，就能在 LinkScope 里查看变量曲线和在线调参，无需为看波形加入串口打印。
+
+1. **接线。** 确认 CH347 模块处于 JTAG 模式，按模块和目标板的引脚说明连接 TCK、TMS、TDI、TDO 和 GND，确认电平匹配并给目标板供电。
+2. **选择配置。** 解压 Windows 发布包并运行 `LinkScope.exe`，切到调试器模式，探头选 `ch347.cfg`，目标配置按实际 MCU 选择。随包的 `ch347.cfg` 默认使用 **JTAG**，不能直接用于 SWD 接线。
+3. **看波形、调参数。** 加载与板上固件完全一致的 ELF 或 AXF，连接后先绘制一个在变化的全局变量。试在线改值时，先在测试板上验证读回值和波形响应。固件须提前烧录，LinkScope 不负责烧录。
+
 ## STM32 + ST-Link 快速入门
+
+手头已有 STM32 和 ST-Link，也可以用下面的示例体验同样的变量绘图流程。
 
 1. **接线并准备固件。** 用 ST-Link 按板卡说明连接 SWDIO、SWCLK 和 GND，并给目标板供电。用惯用的烧录工具写入固件，保留与板上固件完全对应的 ELF 或 AXF。LinkScope 本身不负责烧录。
 2. **连接目标。** 解压 Windows 发布包并运行 `LinkScope.exe`。选择调试器模式和实际探头；STM32F1 先选 `stlink.cfg` 与 `stm32f1x.cfg`。加载符号文件，连接目标。
